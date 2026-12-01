@@ -7,10 +7,10 @@ license = "AGPL-3.0-only"
 authors = [{ name = "Guilherme Henn" }]
 dependencies = [
     "fastapi>=0.115",
-    "uvicorn>=0.32",
+    "uvicorn>=0.55.0",
     "sqlmodel>=0.0.45",
     "alembic>=1.14",
-    "platformdirs>=4.3",
+    "platformdirs>=4.14.9",
     "cryptography>=44",
 ]
 
@@ -23,7 +23,7 @@ Changelog = "https://github.com/guilhermehenn/lume/blob/main/CHANGELOG.md"
 [dependency-groups]
 dev = [
     "pytest>=8.3",
-    "httpx>=0.28",
+    "httpx>=0.29.0",
     "ruff>=0.9",
 ]
 
