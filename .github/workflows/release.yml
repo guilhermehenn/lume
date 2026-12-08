@@ -90,8 +90,8 @@ jobs:
             LICENSE NOTICE README.md SECURITY.md CHANGELOG.md LEIA-ME-PRIMEIRO.txt .env.example \
             configurar-windows.bat configurar-macos.command \
             iniciar-windows.bat iniciar-macos.command \
-            scripts setup backend ':(exclude)backend/tests' \
-            docs/operacao.md docs/seguranca.md \
+            scripts setup backend frontend/src \
+            docs/operacao.md docs/seguranca.md docs/licencas-de-terceiros.md \
             | tar -x -C "$out"
           mkdir -p "$out/lume/frontend"
           cp -r frontend/dist "$out/lume/frontend/dist"
@@ -128,3 +128,4 @@ jobs:
         run: |
           gh release create "v$VERSAO" "$PKG" "$PKG.sha256" \
             --target "$GITHUB_SHA" --title "Lume $VERSAO" --notes-file notes.md
+            
