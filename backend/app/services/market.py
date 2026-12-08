@@ -199,3 +199,4 @@ def get_market(*, force: bool = False) -> dict[str, Any]:
 
 def reset_cache() -> None:
     _cache.clear()
+    
