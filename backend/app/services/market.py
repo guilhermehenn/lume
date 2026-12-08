@@ -120,12 +120,14 @@ def _collect() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
         try:
             quotes = parse_quotes(quotes_future.result())
         except (remote.RemoteError, ValueError) as exc:
-            errors.append(f"cotações: {exc}")
+            log.info("Cotações indisponíveis: %s", exc)
+            errors.append("cotações")
         for name, future in indicator_futures.items():
             try:
                 indicators.append(future.result())
             except (remote.RemoteError, ValueError, KeyError, TypeError) as exc:
-                errors.append(f"{name}: {exc}")
+                log.info("Indicador %s indisponível: %s", name, exc)
+                errors.append(name)
     return quotes, indicators, errors
 
 

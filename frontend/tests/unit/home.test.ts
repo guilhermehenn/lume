@@ -11,8 +11,8 @@ function world() {
   const bank = (name: string) => s.banks.find((b) => b.name === name)!.id
   const cat = (key: string) => s.categories.find((c) => c.nameKey === key)!.id
   s = { ...s, banks: s.banks.map((b) => (b.name === 'Nubank' ? { ...b, initialBalance: 100000 } : b)) }
-  const tx = (kind: 'expense' | 'income', amount: number, date: string, bankName: string, key: string) => {
-    ;[s] = saveTransaction(s, { kind, amount, date, bankId: bank(bankName), categoryId: cat(key), counterparty: 'X' })
+  const tx = (kind: 'expense' | 'income', amount: number, date: string, bankName: string, key: string, now?: string) => {
+    ;[s] = saveTransaction(s, { kind, amount, date, bankId: bank(bankName), categoryId: cat(key), counterparty: 'X' }, now)
   }
   return { get s() { return s }, set s(v: DataState) { s = v }, bank, cat, tx }
 }
@@ -89,13 +89,13 @@ describe('últimos e próximos lançamentos', () => {
       const soonest = [...future].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt)).slice(0, 3)
       assert.deepEqual(upcoming.map((e) => [e.date, e.createdAt]), soonest.map((e) => [e.date, e.createdAt]), today)
     }
-  })
+})
 
   test('mistura despesas, receitas e investimentos e respeita o limite', () => {
     const w = world()
-    w.tx('expense', 1, '2026-11-20', 'Nubank', 'groceries')
-    w.tx('income', 2, '2026-11-21', 'Nubank', 'salary')
-    ;[w.s] = saveInvestment(w.s, { operation: 'contribution', type: 'cdb', amount: 3, date: '2026-11-21', bankId: w.bank('Nubank'), asset: '' }, '2026-12-01T00:00:00.000Z')
+    w.tx('expense', 1, '2026-11-20', 'Nubank', 'groceries', '2026-11-20T10:00:00.000Z')
+    w.tx('income', 2, '2026-11-21', 'Nubank', 'salary', '2026-11-21T10:00:00.000Z')
+    ;[w.s] = saveInvestment(w.s, { operation: 'contribution', type: 'cdb', amount: 3, date: '2026-11-21', bankId: w.bank('Nubank'), asset: '' }, '2026-11-21T11:00:00.000Z')
     const { recent, upcoming } = homeEntries(w.s, '2026-11-21', 2)
     assert.deepEqual(recent.map((e) => e.entryKind), ['investment', 'income'])
     assert.equal(upcoming.length, 0)

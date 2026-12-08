@@ -258,11 +258,11 @@ versões mais novas (`too-new`).
 | Job | O quê |
 |---|---|
 | Back-end | `uv sync --locked`, `ruff check`, `ruff format --check` e `pytest`, em Ubuntu, Windows e macOS |
-| Front-end | `npm install`, `typecheck`, `test:unit` e `build` |
+| Front-end | `npm ci`, `typecheck`, `test:unit` e `build` |
 | Testes no navegador | E2E com o Chrome do Ubuntu, usando o build do job anterior; guarda os resultados se falhar |
 
-O Dependabot (`.github/dependabot.yml`) abre PRs mensais para as dependências do front-end e as
-actions. Para o back-end, rode `uv lock --upgrade` num PR de manutenção.
+O Dependabot (`.github/dependabot.yml`) abre PRs mensais para as dependências do front-end, do
+back-end e as actions.
 
 ## Lançar uma versão
 
@@ -276,19 +276,17 @@ O Lume segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
    | `frontend/package.json` | `version` |
    | `backend/app/__init__.py` | `__version__` |
    | `backend/pyproject.toml` | `version` |
-   | `backend/uv.lock` | rode `uv lock` em `backend/` depois de mudar o `pyproject.toml` |
+   | `backend/uv.lock` | rode `uv lock` em `backend/` depois de mudar o `pyproject.toml` (pelo site: a linha `version` logo abaixo de `name = "lume"`) |
+   | `frontend/package-lock.json` | os dois `version` do topo, logo abaixo de `"name": "lume-frontend"` |
+   | `LEIA-ME-PRIMEIRO.txt` | a primeira linha |
 
 2. No `CHANGELOG.md`, mova o que está em **Não lançado** para uma seção nova
    `## [X.Y.Z] - AAAA-MM-DD` e atualize os links no fim do arquivo.
 3. Rode todas as suítes (inclusive E2E com `LUME_E2E_NOW` em datas difíceis).
-4. Faça o commit (`chore: versão X.Y.Z`), crie a tag e envie:
-
-   ```bash
-   git tag -a vX.Y.Z -m "Lume X.Y.Z"
-   git push origin main --tags
-   ```
-
-5. O workflow `.github/workflows/release.yml` confere se a tag bate com a versão do código, monta a
-   interface, empacota `lume-vX.Y.Z.zip` (com `frontend/dist` já pronto) e publica a release com as
-   notas do `CHANGELOG.md`.
+4. Abra um PR com essas mudanças (`chore: versão X.Y.Z`) e faça o merge depois do CI.
+5. Publique: em **Actions → Release → Run workflow**, escolha o branch `main`, preencha a versão
+   (`X.Y.Z`) e clique em **Run workflow**. O workflow confere a versão, roda os testes, monta a
+   interface, empacota `lume-vX.Y.Z.zip` com o `.sha256`, cria a tag `vX.Y.Z` e publica a release
+   com as notas do `CHANGELOG.md`. Pelo terminal, enviar a tag (`git tag -a vX.Y.Z -m "Lume X.Y.Z"`
+   e `git push origin vX.Y.Z`) dá o mesmo resultado.
 6. Confira a release no GitHub e teste o ZIP numa máquina limpa (Windows e macOS).
