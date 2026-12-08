@@ -246,7 +246,7 @@ check_system() {
 
   case "$ROOT" in
     *"Mobile Documents"* | *CloudStorage* | *Dropbox* | *"Google Drive"* | *OneDrive*)
-      warn "O projeto está numa pasta sincronizada com a nuvem. Funciona, mas a sincronização de .venv e node_modules deixa tudo lento. Prefira algo como ~/Projetos/financas-app."
+      warn "O projeto está numa pasta sincronizada com a nuvem. Funciona, mas a sincronização de .venv e node_modules deixa tudo lento. Prefira algo como ~/Projetos/lume."
       ;;
   esac
 

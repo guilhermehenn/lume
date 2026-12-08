@@ -242,7 +242,7 @@ function Test-Prerequisites {
     }
 
     if ($Root -match '(?i)onedrive|dropbox|google drive|icloud') {
-        Write-Aviso 'O projeto está numa pasta sincronizada com a nuvem. Funciona, mas a sincronização de .venv e node_modules deixa tudo lento. Prefira algo como C:\Projetos\financas-app.'
+        Write-Aviso 'O projeto está numa pasta sincronizada com a nuvem. Funciona, mas a sincronização de .venv e node_modules deixa tudo lento. Prefira algo como C:\Projetos\lume.'
     }
 
     $longPaths = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -ErrorAction SilentlyContinue

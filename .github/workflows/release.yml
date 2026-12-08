@@ -1,68 +1,117 @@
 name: Release
 
-# Publica uma release quando uma tag vX.Y.Z é enviada: confere a versão, monta a interface,
-# empacota lume-vX.Y.Z.zip e usa as notas do CHANGELOG.md. O ZIP leva só o que o app precisa
-# para rodar, com frontend/dist pronto: o .gitattributes (export-ignore) deixa de fora testes,
-# código do front-end e arquivos de quem desenvolve.
-# Rodado à mão (Actions → Release → Run workflow), só monta o ZIP para conferir, sem publicar.
+# Publica uma versão do Lume: confere a versão, roda os testes, monta a interface, empacota
+# lume-vX.Y.Z.zip (só o que o app precisa, com frontend/dist pronto) com o .sha256 e usa as
+# notas do CHANGELOG.md.
+# Pelo site: Actions → Release → Run workflow, no branch main, com a versão preenchida.
+# A tag vX.Y.Z é criada na publicação. Uma tag vX.Y.Z enviada pelo Git também publica.
+# Com a versão em branco, só monta o ZIP para conferir, sem publicar.
 on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão a publicar, por exemplo 1.0.1. Em branco: só monta o ZIP de teste."
+        required: false
+        default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Definir a versão
+        env:
+          ENTRADA: ${{ github.ref_type == 'tag' && github.ref_name || inputs.versao }}
+        run: |
+          v="${ENTRADA// /}"
+          v="${v#v}"
+          if [ -n "$v" ]; then
+            if [ "$GITHUB_REF_TYPE" != "tag" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::Para publicar, rode o workflow no branch main."
+              exit 1
+            fi
+            echo "VERSAO=$v" >> "$GITHUB_ENV"
+            echo "PKG=lume-v$v.zip" >> "$GITHUB_ENV"
+          else
+            echo "VERSAO=" >> "$GITHUB_ENV"
+            echo "PKG=lume-teste-${GITHUB_SHA::7}.zip" >> "$GITHUB_ENV"
+          fi
 
       - name: Conferir a versão
-        if: github.ref_type == 'tag'
+        if: env.VERSAO != ''
         run: |
-          v="${GITHUB_REF_NAME#v}"
-          grep -q "APP_VERSION = '$v'" frontend/src/app/version.ts
-          grep -q "\"version\": \"$v\"" frontend/package.json
-          grep -q "__version__ = \"$v\"" backend/app/__init__.py
-          grep -q "^version = \"$v\"" backend/pyproject.toml
-          grep -q "^## \[$v\]" CHANGELOG.md
+          v="$VERSAO"
+          falha=0
+          confere() { grep -q "$2" "$1" || { echo "::error file=$1::A versão $v não está em $1"; falha=1; }; }
+          confere frontend/src/app/version.ts "APP_VERSION = '$v'"
+          confere frontend/package.json "\"version\": \"$v\""
+          confere backend/app/__init__.py "__version__ = \"$v\""
+          confere backend/pyproject.toml "^version = \"$v\""
+          confere CHANGELOG.md "^## \[$v\]"
+          confere LEIA-ME-PRIMEIRO.txt "^LUME $v "
+          if [ "$GITHUB_REF_TYPE" != "tag" ] && git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
+            echo "::error::A tag v$v já existe. Use um número novo."
+            falha=1
+          fi
+          [ "$falha" = 0 ]
 
-      - uses: actions/setup-node@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+
+      - name: Testes do back-end
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run pytest -q
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
-      - name: Montar a interface
+      - name: Testes e montagem da interface
         working-directory: frontend
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
+          npm run test:unit
           npm run build
 
       - name: Empacotar
         run: |
-          pkg="lume-${GITHUB_REF_NAME//\//-}.zip"
           out="$RUNNER_TEMP/pkg"
           mkdir -p "$out"
-          git archive --format=tar --prefix=lume/ HEAD | tar -x -C "$out"
+          git archive --format=tar --prefix=lume/ HEAD -- \
+            LICENSE NOTICE README.md SECURITY.md CHANGELOG.md LEIA-ME-PRIMEIRO.txt .env.example \
+            configurar-windows.bat configurar-macos.command \
+            iniciar-windows.bat iniciar-macos.command \
+            scripts setup backend ':(exclude)backend/tests' \
+            docs/operacao.md docs/seguranca.md \
+            | tar -x -C "$out"
           mkdir -p "$out/lume/frontend"
           cp -r frontend/dist "$out/lume/frontend/dist"
-          (cd "$out" && zip -qr "$GITHUB_WORKSPACE/$pkg" lume)
-          echo "PKG=$pkg" >> "$GITHUB_ENV"
+          (cd "$out" && zip -qrX "$GITHUB_WORKSPACE/$PKG" lume)
+          sha256sum "$PKG" > "$PKG.sha256"
 
       - name: Guardar o ZIP para conferir
-        if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v7
+        if: env.VERSAO == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lume-zip-de-teste
-          path: ${{ env.PKG }}
+          path: |
+            ${{ env.PKG }}
+            ${{ env.PKG }}.sha256
           retention-days: 7
 
       - name: Notas da versão
-        if: github.ref_type == 'tag'
+        if: env.VERSAO != ''
         run: |
-          v="${GITHUB_REF_NAME#v}"
-          awk -v v="$v" '
+          awk -v v="$VERSAO" '
             $0 ~ "^## \\[" v "\\]" { found = 1; next }
             found && /^## \[/ { exit }
             found && /^\[.*\]: / { exit }
@@ -70,12 +119,12 @@ jobs:
           ' CHANGELOG.md > notes.md
           test -s notes.md
 
+      # O gh cria a release como rascunho, anexa o ZIP e o .sha256 e só então publica, que é a
+      # ordem exigida com "release immutability" ligado. Sem a tag, ela nasce neste commit.
       - name: Publicar
-        if: github.ref_type == 'tag'
+        if: env.VERSAO != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "lume-$GITHUB_REF_NAME.zip" \
-            --title "Lume ${GITHUB_REF_NAME#v}" \
-            --notes-file notes.md \
-            --verify-tag
+          gh release create "v$VERSAO" "$PKG" "$PKG.sha256" \
+            --target "$GITHUB_SHA" --title "Lume $VERSAO" --notes-file notes.md

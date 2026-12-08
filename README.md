@@ -14,7 +14,7 @@ A interface abre no navegador, e os dados ficam em arquivos seus, sem nuvem e se
 [![Windows | macOS](https://img.shields.io/badge/Windows%2010%2F11%20%7C%20macOS%2012%2B-supported-lightgrey)](#instalação)
 [![CI](https://github.com/guilhermehenn/lume/actions/workflows/ci.yml/badge.svg)](https://github.com/guilhermehenn/lume/actions/workflows/ci.yml)
 
-[Instalação](#instalação) · [Funcionalidades](#funcionalidades) · [Documentação](docs/README.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
+[Site](https://uselume.app.br) · [Instalação](#instalação) · [Funcionalidades](#funcionalidades) · [Documentação](docs/README.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 
 <img src="docs/img/inicio.png" alt="Tela inicial do Lume: resumo do mês, saldo nos bancos, cotações e últimos lançamentos" width="900">
 
@@ -104,6 +104,12 @@ clonado, também o Git e o Node.js LTS, para montar a interface.
    ```bash
    git clone https://github.com/guilhermehenn/lume.git
    ```
+
+   Use o arquivo `lume-vX.Y.Z.zip` da página da versão: ele já traz a interface pronta. O botão
+   verde **Code → Download ZIP** baixa o código-fonte, que precisa do Node.js para montar a interface.
+
+   Para conferir o download, compare o resultado com o arquivo `.sha256` da versão. No Windows:
+   `Get-FileHash .\lume-vX.Y.Z.zip -Algorithm SHA256`. No macOS: `shasum -a 256 lume-vX.Y.Z.zip`.
 
 2. Rode a configuração **uma vez**:
 
@@ -233,6 +239,10 @@ O Lume é software livre, distribuído sob a **GNU Affero General Public License
 ([AGPL-3.0](LICENSE)). Você pode usar, estudar, modificar e redistribuir o Lume. Se distribuir uma
 versão modificada, ou oferecê-la para outras pessoas usarem pela rede, precisa disponibilizar o
 código-fonte dela sob a mesma licença.
+
+**Nome e logotipo.** O nome Lume e o logotipo identificam o projeto. Use-os para falar do Lume,
+sem alterar o desenho e sem sugerir parceria ou apoio oficial. Quem distribuir uma versão
+modificada deve usar outro nome e outro logotipo.
 
 © 2026 Guilherme Henn e colaboradores.
 

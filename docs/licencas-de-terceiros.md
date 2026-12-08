@@ -62,7 +62,7 @@ Além delas vêm as dependências indiretas listadas no `uv.lock` (por exemplo `
 | Item | Licença | Arquivo |
 |---|---|---|
 | Fonte [Inter](https://rsms.me/inter/) | SIL Open Font License 1.1 | `frontend/public/fonts/LICENSE-Inter.txt` |
-| Ícone e logotipo do Lume | AGPL-3.0, como o resto do projeto | `frontend/public/favicon.svg` |
+| Nome, ícone e logotipo do Lume | Marca do projeto: veja "Nome e logotipo" no README | `frontend/public/favicon.svg` |
 
 ## Fontes de dados
 

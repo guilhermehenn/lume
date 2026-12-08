@@ -148,7 +148,8 @@ def get_news(*, force: bool = False) -> dict[str, Any]:
                 try:
                     groups.append(future.result())
                 except (remote.RemoteError, ValueError, ET.ParseError) as exc:
-                    errors.append(f"{source}: {exc}")
+                    log.info("Notícias de %s indisponíveis: %s", source, exc)
+                    errors.append(source)
         _cache.last_errors = errors
         if errors:
             log.info("Notícias com falhas: %s", "; ".join(errors))

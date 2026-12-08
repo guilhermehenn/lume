@@ -7,7 +7,22 @@ API mudam de um jeito incompatível, MENOR para funcionalidades novas, CORREÇÃ
 
 ## [Não lançado]
 
-## [1.0.0] - 2026-11-21
+### Corrigido
+
+- Os scripts de configuração sugerem a pasta `lume`, e o `setup-windows.ps1` volta a ter os
+  finais de linha certos no repositório.
+- Cotações e notícias não mandam mais o texto interno dos erros para a interface.
+- Teste do Início que dependia da data do computador.
+
+### Mudado
+
+- O ZIP da versão leva só o que o app precisa e vem com o arquivo `.sha256`. O botão
+  Code → Download ZIP e o "Source code" das versões voltam a ter o código completo.
+- zod 4 e TypeScript 7 no front-end; dependências atualizadas.
+- A versão é publicada pelo site (Actions → Release), com testes antes de empacotar.
+- Documentos antigos de revisão saíram de `docs/`.
+
+## [1.0.0] - 2026-11-22
 
 Primeira versão pública e de código aberto.
 
