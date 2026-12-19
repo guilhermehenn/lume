@@ -22,6 +22,9 @@ def _configure(**kwargs) -> None:  # noqa: ANN003
         target_metadata=target_metadata,
         render_as_batch=True,  # necessário para ALTER TABLE no SQLite
         compare_type=True,
+        # O app/data/db.py abre transações de verdade no SQLite (DDL incluído): a atualização
+        # inteira vale ou nada vale, mesmo se o app for fechado no meio.
+        transactional_ddl=True,
         **kwargs,
     )
 

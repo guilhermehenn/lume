@@ -4,12 +4,18 @@
 import type { Bank, ID } from '../../data/types'
 import { normalize } from '../../lib/text'
 
-/** Em uso: principal, com saldo inicial ou com lançamentos. Os outros ficam recolhidos. */
+/**
+ * Em uso: principal, com saldo inicial ou com lançamentos. Os outros ficam recolhidos. A carteira
+ * (dinheiro em espécie) fica sempre à vista: é onde o dinheiro sacado vai parar.
+ */
 export function isBankInUse(bank: Bank, count: number): boolean {
-  return bank.isPrimary || bank.initialBalance !== 0 || count > 0
+  return bank.isPrimary || bank.initialBalance !== 0 || count > 0 || bank.kind === 'cash'
 }
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+
+/** Ordem por nome sem diferença de maiúsculas e com números ("Banco 2" antes de "Banco 10"). */
+export const byBankName = (a: Pick<Bank, 'name'>, b: Pick<Bank, 'name'>): number => collator.compare(a.name, b.name)
 
 /**
  * Bancos que batem com a busca (já normalizada), em ordem: o principal, depois os mais usados,
@@ -18,7 +24,7 @@ const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: tr
 export function listBanks(banks: Bank[], usage: Map<ID, number>, query: string): Bank[] {
   const found = query ? banks.filter((b) => normalize(b.name).includes(query) || (b.code ?? '').includes(query)) : [...banks]
   return found.sort(
-    (a, b) => Number(b.isPrimary) - Number(a.isPrimary) || (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0) || collator.compare(a.name, b.name),
+    (a, b) => Number(b.isPrimary) - Number(a.isPrimary) || (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0) || byBankName(a, b),
   )
 }
 

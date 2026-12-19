@@ -1,7 +1,8 @@
-"""Caminhos de dados do app, iguais em Windows e macOS (via platformdirs).
+"""Caminhos de dados do app, os de cada sistema (via platformdirs).
 
-Windows: %LOCALAPPDATA%\\<APP_NAME>\\
-macOS:   ~/Library/Application Support/<APP_NAME>/
+Windows: %LOCALAPPDATA%\\<LUME_NAME>\\
+macOS:   ~/Library/Application Support/<LUME_NAME>/
+Linux:   ~/.local/share/<LUME_NAME>/ (ou $XDG_DATA_HOME/<LUME_NAME>/)
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 
 from app.core.config import get_settings
+from app.core.files import fsync_dir as fsync_dir  # reexportado: paths.fsync_dir
 
 DB_FILENAME = "lume.db"
 
@@ -28,6 +30,16 @@ def backups_dir() -> Path:
 
 def logs_dir() -> Path:
     return data_dir() / "logs"
+
+
+def temp_dir() -> Path:
+    """Trabalho temporário com cópias dos dados (o pacote de backup, por exemplo).
+
+    Fica dentro da pasta de dados, e não no temporário do sistema: tem a mesma proteção (700) e,
+    se o app for fechado no meio, as cópias não ficam espalhadas fora dela. As sobras são
+    apagadas ao abrir o Lume.
+    """
+    return data_dir() / "tmp"
 
 
 def ensure_dirs() -> None:

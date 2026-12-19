@@ -65,7 +65,7 @@ export interface SessionWithCode extends SessionInfo {
   recoveryCode: string
 }
 
-export type Collection = 'banks' | 'categories' | 'transactions' | 'investments' | 'reports'
+export type Collection = 'banks' | 'categories' | 'transactions' | 'investments' | 'reports' | 'reminders' | 'cards' | 'purchases' | 'transfers'
 
 export interface ChangesPayload {
   baseRevision: number

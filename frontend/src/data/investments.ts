@@ -111,6 +111,15 @@ export function formatIrpf(code: IrpfCode | null): string {
   return code ? `${code.group} · ${code.code}` : '—'
 }
 
+/**
+ * O tipo guarda quantidade: os de quantidade × preço e os fundos, em que a quantidade de cotas é
+ * opcional. Nos fundos, a carteira só usa as cotas quando todas as aplicações do ativo as têm.
+ */
+export function tracksQuantity(type: InvestmentTypeId): boolean {
+  const meta = INVESTMENT_TYPE_MAP[type]
+  return meta.quantityBased || meta.fields.includes('quantity')
+}
+
 /** Chave usada para agrupar operações do mesmo ativo (posição). */
 export function positionKey(inv: Pick<Investment, 'type' | 'asset' | 'bankId'>): string {
   return `${inv.type}|${inv.asset.trim().toUpperCase()}|${inv.bankId}`

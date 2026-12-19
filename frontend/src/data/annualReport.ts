@@ -4,7 +4,7 @@
 import { todayISO } from '../lib/dates'
 import type { I18n } from '../i18n'
 import { exportContext } from '../i18n'
-import { yearEarnings, yearPositions, yearSummary } from './exporters'
+import { scheduledCount, yearEarnings, yearPositions, yearSummary } from './exporters'
 import type { DataState } from './types'
 
 export interface ReportTable {
@@ -17,6 +17,10 @@ export interface ReportTable {
   left?: number
   /** Tabelas que podem ficar lado a lado. */
   half?: boolean
+  /** Coluna que dá nome a cada linha quando a tabela vira lista (tela estreita). Padrão: a primeira. */
+  key?: number
+  /** Colunas que não quebram linha (códigos, CNPJ). */
+  nowrap?: number[]
 }
 
 export interface AnnualReport {
@@ -25,6 +29,8 @@ export interface AnnualReport {
   subtitle: string
   owner: string
   generatedAt: string
+  /** Aviso no topo: o ano ainda não terminou e há agendados (eles entram nos números). */
+  notice?: string
   kpis: { label: string; value: string }[]
   tables: ReportTable[]
   footer: string
@@ -46,12 +52,18 @@ export function annualReport(data: DataState, year: number, i18n: I18n, ownerNam
   const total = (pick: (p: (typeof positions)[number]) => number) => positions.reduce((s, p) => s + pick(p), 0)
   // Resultado em vendas e resgates só aparece no ano em que houve.
   const withRealized = positions.some((p) => p.realized !== 0)
+  // Resgates no mês a mês só no ano em que houve: com eles, "Investido (líquido)" (aplicações menos
+  // resgates) bate com a tabela.
+  const withRedemptions = summary.total.redemptions > 0
+  const today = todayISO(now)
+  const scheduled = scheduledCount(data, year, today)
   return {
     year,
     title: t('export.reportTitle', { year }),
     subtitle: t('export.reportSubtitle'),
     owner: ownerName ? t('export.readme.owner', { name: ownerName }) : '',
-    generatedAt: t('reports.generatedAt', { date: i18n.date(todayISO(now)) }),
+    generatedAt: t('reports.generatedAt', { date: i18n.date(today) }),
+    notice: scheduled ? t('export.scheduledNote', { count: scheduled, date: i18n.date(today, 'short') }) : undefined,
     kpis: [
       { label: t('reports.income'), value: money(summary.total.income) },
       { label: t('reports.expense'), value: money(summary.total.expense) },
@@ -61,13 +73,22 @@ export function annualReport(data: DataState, year: number, i18n: I18n, ownerNam
     tables: [
       {
         title: t('reports.months'),
-        head: [t('reports.month'), t('reports.income'), t('reports.expense'), t('reports.net'), t('export.cols.contributions'), t('export.cols.earnings')],
+        head: [
+          t('reports.month'),
+          t('reports.income'),
+          t('reports.expense'),
+          t('reports.net'),
+          t('export.cols.contributions'),
+          ...(withRedemptions ? [t('export.cols.redemptions')] : []),
+          t('export.cols.earnings'),
+        ],
         rows: summary.months.map((m) => [
           i18n.month(m.month),
           moneyOrDash(m.income),
           moneyOrDash(m.expense),
           moneyOrDash(m.balance),
           moneyOrDash(m.contributions),
+          ...(withRedemptions ? [moneyOrDash(m.redemptions)] : []),
           moneyOrDash(m.earnings),
         ]),
         foot: [
@@ -76,6 +97,7 @@ export function annualReport(data: DataState, year: number, i18n: I18n, ownerNam
           money(summary.total.expense),
           money(summary.total.balance),
           money(summary.total.contributions),
+          ...(withRedemptions ? [money(summary.total.redemptions)] : []),
           money(summary.total.earnings),
         ],
       },
@@ -104,6 +126,8 @@ export function annualReport(data: DataState, year: number, i18n: I18n, ownerNam
           ...(withRealized ? [t('reports.realizedYear')] : []),
         ],
         left: 4,
+        key: 2,
+        nowrap: [0, 1, 3],
         // Sem grupo (previdência PGBL): não vai em Bens e Direitos, então grupo e código ficam com um traço.
         rows: positions.map((p) => [
           p.group || '—',
@@ -146,11 +170,13 @@ function tableHtml(table: ReportTable, emptyText: string): string {
   const cell = 'padding:6px 10px 6px 0;font-size:13px;'
   let html = `<h2 style="margin:28px 0 4px;font-size:16px;font-weight:600;">${escape(table.title)}</h2>`
   if (table.note) html += `<p style="margin:0 0 6px;font-size:12px;color:#6e6e73;">${escape(table.note)}</p>`
-  if (table.rows.length === 0) return `${html}<p style="color:#8e8e93;font-size:13px;">${escape(emptyText)}</p>`
-  html += '<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;">'
+  if (table.rows.length === 0) return `${html}<p style="color:#6e6e73;font-size:13px;">${escape(emptyText)}</p>`
+  // Tabela de dados (sem role="presentation", que fazia o leitor de tela ler os números soltos, sem
+  // a coluna de cada um).
+  html += `<table aria-label="${escape(table.title)}" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;">`
   html += `<thead><tr>${table.head.map((h, i) => `<th style="${cell}text-align:${align(i)};font-weight:500;color:#6e6e73;border-bottom:1px solid #d1d1d6;">${escape(h)}</th>`).join('')}</tr></thead><tbody>`
   for (const row of table.rows) {
-    html += `<tr>${row.map((c, i) => `<td style="${cell}text-align:${align(i)};border-bottom:1px solid #f2f2f7;white-space:${i < left ? 'normal' : 'nowrap'};">${escape(c)}</td>`).join('')}</tr>`
+    html += `<tr>${row.map((c, i) => `<td style="${cell}text-align:${align(i)};border-bottom:1px solid #f2f2f7;white-space:${i < left && !table.nowrap?.includes(i) ? 'normal' : 'nowrap'};">${escape(c)}</td>`).join('')}</tr>`
   }
   html += '</tbody>'
   if (table.foot) html += `<tfoot><tr>${table.foot.map((c, i) => `<td style="${cell}text-align:${align(i)};font-weight:600;">${escape(c)}</td>`).join('')}</tr></tfoot>`
@@ -174,10 +200,11 @@ export function annualReportHtml(report: AnnualReport, labels: { lang: string; e
     `<h1 style="margin:8px 0 2px;font-size:24px;letter-spacing:-0.02em;">${escape(report.title)}</h1>`,
     `<p style="margin:0 0 2px;color:#6e6e73;">${escape(report.subtitle)}</p>`,
     report.owner ? `<p style="margin:0;color:#6e6e73;">${escape(report.owner)}</p>` : '',
-    `<p style="margin:4px 0 20px;font-size:12px;color:#8e8e93;">${escape(report.generatedAt)}</p>`,
+    `<p style="margin:4px 0 20px;font-size:12px;color:#6e6e73;">${escape(report.generatedAt)}</p>`,
+    report.notice ? `<p style="margin:0 0 20px;padding:10px 12px;background:#fff4e0;border-radius:10px;font-size:13px;">${escape(report.notice)}</p>` : '',
     `<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:separate;"><tr>${kpis}</tr></table>`,
     ...report.tables.map((t) => tableHtml(t, labels.empty)),
-    `<p style="margin-top:32px;padding-top:10px;border-top:1px solid #e5e5ea;font-size:11px;color:#8e8e93;">${escape(report.footer)}</p>`,
+    `<p style="margin-top:32px;padding-top:10px;border-top:1px solid #e5e5ea;font-size:11px;color:#6e6e73;">${escape(report.footer)}</p>`,
     '</div></body></html>',
   ].join('')
 }

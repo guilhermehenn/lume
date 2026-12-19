@@ -137,17 +137,17 @@ describe('dados da v0.2', () => {
 describe('e-mail e senha na criação do cofre', () => {
   test('sugestão para erros de digitação em domínios comuns', async () => {
     const { suggestEmail, isValidEmail, passwordProblem } = await import('../../src/lib/password')
-    assert.equal(suggestEmail('gui@gmial.com'), 'gui@gmail.com')
-    assert.equal(suggestEmail('gui@gmail.con'), 'gui@gmail.com')
+    assert.equal(suggestEmail('maria@gmial.com'), 'maria@gmail.com')
+    assert.equal(suggestEmail('maria@gmail.con'), 'maria@gmail.com')
     assert.equal(suggestEmail('ana@hotmial.com'), 'ana@hotmail.com')
     assert.equal(suggestEmail('ana@outlok.com'), 'ana@outlook.com')
-    assert.equal(suggestEmail('Gui.Henn@Yaho.com.br'), 'Gui.Henn@yahoo.com.br')
-    assert.equal(suggestEmail('gui@gmail.com'), null)
-    assert.equal(suggestEmail('gui@empresa.com.br'), null) // domínio próprio: nada a sugerir
-    assert.equal(suggestEmail('gui@'), null)
-    assert.ok(isValidEmail('  gui+lume@example.com.br '))
-    assert.ok(!isValidEmail('gui@@example.com'))
-    assert.ok(!isValidEmail('gui example@x.com'))
+    assert.equal(suggestEmail('Maria.Souza@Yaho.com.br'), 'Maria.Souza@yahoo.com.br')
+    assert.equal(suggestEmail('maria@gmail.com'), null)
+    assert.equal(suggestEmail('maria@empresa.com.br'), null) // domínio próprio: nada a sugerir
+    assert.equal(suggestEmail('maria@'), null)
+    assert.ok(isValidEmail('  maria+lume@example.com.br '))
+    assert.ok(!isValidEmail('maria@@example.com'))
+    assert.ok(!isValidEmail('maria example@x.com'))
     assert.equal(passwordProblem(' comeca com espaco'), 'spaces')
     assert.equal(passwordProblem('1234567'), 'short')
     assert.equal(passwordProblem('x'.repeat(201)), 'long')

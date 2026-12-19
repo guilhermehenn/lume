@@ -1,12 +1,17 @@
 // Base dos testes E2E: back-end de verdade (pasta de dados temporária), cotações e notícias
 // simuladas, um cofre novo por teste e verificação de erros no console/CSP.
 
-import { expect, test as base, type Page } from '@playwright/test'
+import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { createSeedData } from '../../src/data/model'
 import type { DataState } from '../../src/data/types'
 
 export const PASSWORD = 'uma senha de teste'
-export const EMAIL = 'gui@example.com'
+/**
+ * Espera para criar o cofre ou trocar a senha pela tela: o scrypt é lento de propósito (duas vezes
+ * por cofre) e, numa máquina de 2 núcleos com 4 navegadores abertos, chegou a levar ~7 s.
+ */
+export const SLOW_CRYPTO = { timeout: 20_000 }
+export const EMAIL = 'maria@example.com'
 
 export const MARKET = {
   updated_at: new Date().toISOString(),
@@ -64,8 +69,8 @@ export async function createVault(
     headers: { 'X-App-Request': '1' },
     data: {
       name,
-      firstName: options.firstName ?? 'Guilherme',
-      lastName: 'Henn',
+      firstName: options.firstName ?? 'Maria',
+      lastName: 'Souza',
       email: options.email ?? EMAIL,
       password: PASSWORD,
       data: options.data ?? createSeedData(),
@@ -91,7 +96,8 @@ export async function pretendNoVaults(page: Page) {
   await page.route('**/api/vaults', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.fallback()))
 }
 
-// LUME_E2E_NOW=2027-01-03T12:00:00 roda os testes como se fosse esse dia (relógio do navegador fixo).
+// LUME_E2E_NOW=2027-01-03T12:00:00 roda os testes como se fosse esse dia (Date fixo no navegador; o
+// tempo dos avisos e das esperas é medido com performance.now(), que continua andando).
 const fixedNow = process.env.LUME_E2E_NOW ? new Date(process.env.LUME_E2E_NOW) : null
 const now = fixedNow ?? new Date()
 export const YEAR = now.getFullYear()
@@ -112,9 +118,14 @@ export const CURRENT_MONTH_LABEL = (() => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 })()
 
+/** O texto como ele é, dentro de uma expressão regular: todos os caracteres especiais escapados. */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 /** Valor em dinheiro como o Intl formata (espaço não separável depois do símbolo). */
 export function brl(text: string): RegExp {
-  return new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\$]/g, '\\$&').replace(/ /g, '\\s')}$`)
+  return new RegExp(`^${escapeRegExp(text).replace(/ /g, '\\s')}$`)
 }
 
 /** Carrega os dados de exemplo pela própria interface (Configurações). */
@@ -124,6 +135,44 @@ export async function loadSample(page: Page) {
   await page.getByRole('alertdialog').getByRole('button', { name: 'Carregar dados de exemplo' }).click()
   await expect(page.getByText('Dados de exemplo carregados')).toBeVisible()
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  // O aviso sai quando a tela já mostra os dados; o cofre grava em seguida, depois da cópia de
+  // segurança, que leva alguns segundos numa máquina carregada (no Windows, com vários testes ao
+  // mesmo tempo, um teste leu o cofre ainda vazio). Quem lê o cofre depois daqui já o encontra cheio.
+  await expect
+    .poll(async () => ((await (await page.request.get('/api/vault/data')).json()) as { data: { transactions: unknown[] } }).data.transactions.length, { timeout: 20_000 })
+    .toBeGreaterThan(9)
+}
+
+/**
+ * Contraste (WCAG) entre o texto e o fundo de um elemento, com as cores convertidas pelo próprio
+ * navegador (os grupos usam oklab, com transparência, sobre o fundo da página).
+ */
+export async function contrastRatio(locator: Locator): Promise<number> {
+  return locator.evaluate((el) => {
+    const cv = document.createElement('canvas')
+    cv.width = cv.height = 1
+    const cx = cv.getContext('2d', { willReadFrequently: true })!
+    const rgba = (c: string) => {
+      cx.clearRect(0, 0, 1, 1)
+      cx.fillStyle = '#000'
+      cx.fillStyle = c
+      cx.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = cx.getImageData(0, 0, 1, 1).data
+      return [r, g, b, a / 255]
+    }
+    const lum = ([r, g, b]: number[]) => [r, g, b].map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0)
+    const blend = (top: number[], below: number[]) => [0, 1, 2].map((i) => top[i] * top[3] + below[i] * (1 - top[3]))
+    const layers: number[][] = []
+    for (let n: Element | null = el; n; n = n.parentElement) {
+      const c = rgba(getComputedStyle(n).backgroundColor)
+      if (c[3] > 0) layers.push(c)
+    }
+    let bg = document.documentElement.classList.contains('dark') ? [0, 0, 0] : [242, 242, 247]
+    for (const c of layers.reverse()) bg = blend(c, bg)
+    const fg = blend(rgba(getComputedStyle(el).color), bg)
+    const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x)
+    return (hi + 0.05) / (lo + 0.05)
+  })
 }
 
 export const test = base.extend<{ problems: string[] }>({

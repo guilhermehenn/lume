@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+import sqlite3
 from typing import Annotated, Any, NoReturn
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
@@ -88,6 +89,19 @@ def current_session(request: Request) -> Session:
 SessionDep = Annotated[Session, Depends(current_session)]
 
 
+def _session_payload(session: Session) -> dict[str, Any]:
+    """O que a tela recebe ao entrar. Se ler o cofre falhar, a sessão recém-aberta é encerrada:
+    sem isso ela ficaria na memória sem dono (o cookie não chega a ser enviado)."""
+    try:
+        return service.session_info(session)
+    except (sqlite3.Error, OSError) as exc:
+        service.logout(session.token)
+        raise service.ServiceError("unreadable", "Não foi possível ler este cofre.") from exc
+    except BaseException:
+        service.logout(session.token)
+        raise
+
+
 def _set_cookie(response: Response, session: Session) -> None:
     response.set_cookie(COOKIE, session.token, httponly=True, samesite="strict", path="/")
 
@@ -142,7 +156,7 @@ def create_vault(body: CreateVaultBody, request: Request, response: Response):
             data=body.data,
             settings=body.settings,
         )
-        info = service.session_info(session)
+        info = _session_payload(session)
     except _ERRORS as exc:
         _fail(exc)
     service.logout(request.cookies.get(COOKIE))  # quem estava em outro cofre sai dele
@@ -158,7 +172,7 @@ def recover(vault_id: str, body: RecoverBody, request: Request, response: Respon
         session, recovery_code = service.recover(
             vault_id, body.email, body.recovery_code, body.new_password
         )
-        info = service.session_info(session)
+        info = _session_payload(session)
     except _ERRORS as exc:
         _fail(exc)
     service.logout(request.cookies.get(COOKIE))
@@ -170,7 +184,7 @@ def recover(vault_id: str, body: RecoverBody, request: Request, response: Respon
 def login(vault_id: str, body: LoginBody, request: Request, response: Response):
     try:
         session = service.login(vault_id, body.email, body.password)
-        info = service.session_info(session)
+        info = _session_payload(session)
     except _ERRORS as exc:
         _fail(exc)
     service.logout(request.cookies.get(COOKIE))  # troca de cofre: encerra a sessão anterior
@@ -375,7 +389,10 @@ class AttachmentBody(_Body):
 
 
 class SendBody(_Body):
-    subject: str = Field(min_length=1, max_length=200)
+    # Sem quebra de linha nem caractere de controle: o assunto vira cabeçalho do e-mail. Recusar
+    # aqui não gasta uma tentativa do limite de envios nem cai num erro 500 ao montar a mensagem
+    # (o Python já recusa o cabeçalho, então não há injeção).
+    subject: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00-\x1f\x7f]+$")
     text: str = Field(max_length=200_000)
     html: str | None = Field(default=None, max_length=2_000_000)
     attachments: list[AttachmentBody] = Field(default_factory=list, max_length=10)
@@ -410,13 +427,7 @@ def _attachments(items: list[AttachmentBody]) -> list[mailer.Attachment]:
 @router.post("/account/mail/test")
 def test_mail(session: SessionDep):
     try:
-        to = service.send_mail(
-            session,
-            subject="Lume: e-mail de teste",
-            text="Tudo certo! O Lume consegue enviar relatórios para você por este e-mail.",
-            html=None,
-            attachments=[],
-        )
+        to = service.send_test_mail(session)
     except _ERRORS as exc:
         _fail(exc)
     return {"to": to}

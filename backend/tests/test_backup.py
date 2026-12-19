@@ -116,7 +116,7 @@ def test_copia_extra(tmp_path, monkeypatch):
     from app.core import config
 
     extra = tmp_path / "pendrive"
-    monkeypatch.setenv("APP_BACKUP_EXTRA_DIR", str(extra))
+    monkeypatch.setenv("LUME_BACKUP_EXTRA_DIR", str(extra))
     config.reset_settings()
     _make_db(paths.db_file())
     info = backup.create_backup("manual")
@@ -158,3 +158,25 @@ def test_resolve_backup_por_nome():
     assert backup.resolve_backup(info.path.name) == info.path
     with pytest.raises(backup.BackupError):
         backup.resolve_backup("nao-existe.db")
+
+
+def test_varias_copias_no_mesmo_segundo_a_mais_nova_fica_e_vem_primeiro():
+    # Retenção de fábrica: no mesmo dia, ficam as 3 mais novas.
+    db = paths.db_file()
+    _make_db(db, rows=0)
+    same = datetime(2026, 12, 15, 10, 0, 0)
+    reasons = ["before-sample", "before-reset", "before-restore", "before-restore", "before-sample"]
+    for reason in reasons:
+        _make_db(db, rows=1)  # a n-ésima cópia tem n linhas
+        backup.create_backup(reason, now=same)
+    found = backup.list_backups()
+    # Antes, a ordem vinha do nome ("_before-restore.db" depois de "-2", "-10" antes de "-2"):
+    # a retenção apagava as mais novas e "Última cópia" apontava a primeira.
+    assert [_count(b.path) for b in found] == [5, 4, 3]
+    assert found[0].reason == "before-sample"
+    # Mais uma no mesmo segundo depois de a retenção apagar as do meio: continua a mais nova.
+    _make_db(db, rows=1)
+    newest = backup.create_backup("before-reset", now=same)
+    assert newest is not None
+    assert backup.list_backups()[0].path == newest.path
+    assert [_count(b.path) for b in backup.list_backups()] == [6, 5, 4]

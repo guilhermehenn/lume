@@ -6,3 +6,13 @@ export function normalize(text: string): string {
   const plain = /[^\x00-\x7f]/.test(text) ? text.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : text
   return plain.toLowerCase().replace(/\s+/g, ' ')
 }
+
+/** Nome seguro para arquivo: "Família Gonçalves" → "familia-goncalves" (sem acento, só a-z, 0-9 e "-"). */
+export function slugify(text: string, fallback = 'cofre'): string {
+  const slug = normalize(text)
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/, '')
+  return slug || fallback
+}

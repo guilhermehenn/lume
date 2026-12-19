@@ -9,7 +9,7 @@ import { categoryTotals } from '../../data/selectors'
 import { useData } from '../../data/store'
 import type { Kind } from '../../data/types'
 import { useI18n } from '../../i18n'
-import { Amount, CategoryIcon, Donut, useHidden } from '../../ui/display'
+import { Amount, CategoryIcon, Donut, FitAmount, nameMinWidth, useHidden } from '../../ui/display'
 import { Card, CardHeader, EmptyState, Segmented } from '../../ui/primitives'
 import { PeriodPicker } from '../../ui/period'
 
@@ -72,23 +72,29 @@ export function ByCategory({
               onActiveChange={setActive}
               center={
                 <div className="flex w-[130px] flex-col items-center">
-                  <p className="line-clamp-2 text-[13px] leading-tight text-label-2">{current ? current.label : t('common.total')}</p>
-                  <Amount cents={current ? current.value : total} className="text-[18.5px] font-bold" />
-                  {current && !hidden && <p className="text-[13px] text-label-3">{t('reports.share', { value: i18n.percent((current.value / total) * 100, { digits: 1 }) })}</p>}
+                  {/* Mais estreito que o valor: em duas linhas, os cantos de um nome de 130 px passavam
+                      por cima do anel ("Presentes e doações", com o mouse na fatia). */}
+                  <p className="line-clamp-2 max-w-[104px] text-center text-[13px] leading-tight text-label-2">{current ? current.label : t('common.total')}</p>
+                  {/* A letra diminui para caber no furo: um total de milhões passava por cima do anel. */}
+                  <FitAmount cents={current ? current.value : total} max="[--fit-max:18.5px]" wrapper="w-full" animate={false} className="text-center font-semibold" />
+                  {current && !hidden && <p className="text-[13px] text-label-2">{t('reports.share', { value: i18n.percent((current.value / total) * 100, { digits: 1 }) })}</p>}
                 </div>
               }
             />
           </Card>
-          <Card className="fx-rise lg:col-span-3" style={{ animationDelay: '60ms' }}>
+          <Card className="fx-rise lg:col-span-3">
             <CardHeader title={title} />
             <p className="-mt-2 px-6 pb-2 text-[13px] text-label-2 print:hidden">{t('reports.drillHint')}</p>
             <ul className="px-2 pb-2">
-              {groups.map((g, i) => {
+              {groups.map((g) => {
                 const c = categories.get(g.key)
                 const name = i18n.categoryName(c)
+                const entries = t('common.entries', { count: g.count })
                 return (
-                  <li key={g.key} className="fx-rise" style={{ animationDelay: `${80 + i * 25}ms` }}>
-                    {/* Botão: pelo teclado também destaca a fatia, e Enter abre o detalhe. */}
+                  <li key={g.key} className="fx-rise">
+                    {/* Botão: pelo teclado também destaca a fatia, e Enter abre o detalhe. O nome
+                        dele é o que está escrito (categoria, lançamentos, valor e percentual), com
+                        "Ver o detalhe de" antes. */}
                     <button
                       type="button"
                       onClick={() => onDrill(g.key, kind)}
@@ -96,16 +102,25 @@ export function ByCategory({
                       onPointerLeave={() => setActive(null)}
                       onFocus={() => setActive(g.key)}
                       onBlur={() => setActive(null)}
-                      aria-label={t('reports.drill', { name })}
                       className={cn('group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-fill-2', active === g.key && 'bg-fill-2')}
                     >
                       <CategoryIcon icon={c?.icon ?? 'ellipsis'} color={c?.color ?? '#8E8E93'} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-medium">{name}</span>
-                        <span className="block text-[13px] text-label-2">{t('common.entries', { count: g.count })}</span>
+                      {/* O nome pede a largura que o deixa inteiro em até duas linhas, sem partir
+                          palavra; se o valor não deixa, o valor desce para a linha de baixo. Antes,
+                          a 320 px, "Transporte" virava "Transpor/te" e "Presentes", "Presente/s". */}
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="min-w-0 flex-1" style={{ minWidth: `min(100%, ${Math.max(nameMinWidth(name, 15, 0), nameMinWidth(entries, 13))}px)` }}>
+                          <span className="line-clamp-2 text-[15px] font-medium break-words">
+                            <span className="sr-only">{t('reports.drillPrefix')} </span>
+                            {name}
+                          </span>
+                          <span className="block text-[13px] text-label-2">{entries}</span>
+                        </span>
+                        <span className="ml-auto flex shrink-0 flex-col items-end sm:flex-row sm:items-center sm:gap-3">
+                          <Amount cents={g.total} className="text-[15px] font-semibold sm:order-2 sm:min-w-28 sm:text-right" />
+                          {!hidden && <span className="tabular text-[13px] text-label-2 sm:order-1">{i18n.percent((g.total / total) * 100, { digits: 1 })}</span>}
+                        </span>
                       </span>
-                      {!hidden && <span className="tabular text-[13px] text-label-3">{i18n.percent((g.total / total) * 100, { digits: 1 })}</span>}
-                      <Amount cents={g.total} className="w-28 text-right text-[15px] font-semibold" />
                       <LuChevronRight className="size-4 shrink-0 text-label-3 transition-transform group-hover:translate-x-0.5 print:hidden" aria-hidden />
                     </button>
                   </li>

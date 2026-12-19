@@ -15,9 +15,12 @@ export default defineConfig({
   expect: { timeout: 7_000 },
   fullyParallel: true,
   workers: process.env.CI ? 2 : undefined,
-    retries: process.env.CI ? 2 : 0,
+  // No CI, um teste que falha por tempo roda de novo (até 2 vezes); fora dele, não.
+  retries: process.env.CI ? 2 : 0,
   reporter: [['list']],
   use: {
+    // Numérico: as chamadas diretas à API (page.request) saem do Node, que pergunta ao sistema, e
+    // nem todo sistema resolve lume.localhost. O endereço do navegador é testado em address.spec.ts.
     baseURL: 'http://127.0.0.1:4173',
     locale: 'pt-BR',
     timezoneId: 'America/Sao_Paulo',

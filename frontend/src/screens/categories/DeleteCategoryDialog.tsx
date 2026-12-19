@@ -1,8 +1,9 @@
 // Exclusão de categoria. Com lançamentos, eles vão para outra do mesmo tipo (sugestão: "Outras
 // despesas" ou "Outras receitas"); sem outra do mesmo tipo, o diálogo explica o que fazer antes.
 
-import { useState } from 'react'
-import { actions, captureUndoAction, useData } from '../../data/store'
+import { useEffect, useState } from 'react'
+import { DataError, LIMITS, type CategoryDeletion } from '../../data/model'
+import { actions, useData } from '../../data/store'
 import type { Category } from '../../data/types'
 import { useI18n } from '../../i18n'
 import { useLatest } from '../../ui/display'
@@ -16,12 +17,15 @@ export function DeleteCategoryDialog({
   count: currentCount,
   onClose,
   onDeleted,
+  fromSheet = false,
 }: {
   category: Category | null
   /** Lançamentos da categoria (a tela já tem essa conta). */
   count: number
   onClose: () => void
   onDeleted: () => void
+  /** Aberta pelo "Excluir" da folha de edição: se a categoria sumir, quem avisa é a folha (um aviso só). */
+  fromSheet?: boolean
 }) {
   const data = useData()
   // Mantém o conteúdo enquanto o diálogo faz a animação de saída.
@@ -42,17 +46,42 @@ export function DeleteCategoryDialog({
     setPicked(undefined)
     onClose()
   }
+  // Excluída em outra aba com a pergunta aberta: avisa e fecha. Antes, confirmar dizia "Algo deu errado".
+  const gone = current !== null && !data.categories.some((c) => c.id === current.id)
+  useEffect(() => {
+    if (!gone) return
+    if (!fromSheet) toast.error(t('errors.notFound'))
+    reset()
+    // Só a categoria sumir conta (reset é refeito a cada desenho).
+  }, [gone, fromSheet, t])
   const confirm = () => {
     if (!current || !category) return
     try {
-      actions.deleteCategory(category.id, moving ? target : undefined)
-      const message = moving && targetOption ? t('categories.deletedMoved', { count, target: targetOption.label }) : t('categories.deleted')
-      toast(message, { action: captureUndoAction(t('common.undo')) })
+      const deletion = actions.deleteCategory(category.id, moving ? target : undefined)
+      const name = i18n.categoryName(category)
+      const message = moving && targetOption ? t('categories.deletedMoved', { name, count, target: targetOption.label }) : t('categories.deletedNamed', { name })
+      // "Desfazer" põe de volta esta categoria e desfaz só o que a exclusão dela mudou (restoreCategory).
+      toast(message, { action: { label: t('common.undo'), onClick: () => undoDeletion(deletion, name) } })
       onDeleted()
-    } catch {
-      toast.error(t('errors.generic'))
+    } catch (err) {
+      toast.error(err instanceof DataError && err.code === 'not-found' ? t('errors.notFound') : t('errors.generic'))
     }
     reset()
+  }
+  const undoDeletion = (deletion: CategoryDeletion, name: string) => {
+    try {
+      actions.restoreCategory(deletion)
+      toast(t('categories.restored', { name }))
+    } catch (err) {
+      const code = err instanceof DataError ? err.code : null
+      toast.error(
+        code === 'duplicate'
+          ? t('categories.undoDuplicate', { name })
+          : code === 'limit'
+            ? t('categories.limit', { max: LIMITS.categories })
+            : t('categories.undoFailed'),
+      )
+    }
   }
 
   return (

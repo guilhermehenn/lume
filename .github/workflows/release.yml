@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# Executores compartilhados: multiplica os limites de tempo dos testes de volume
+# (backend/tests/desempenho.py), como no CI.
+env:
+  FOLGA_DE_TEMPO_DOS_TESTES: "3"
+
 # Uma execução de cada vez; a seguinte espera a anterior terminar.
 concurrency:
   group: release
@@ -80,8 +85,8 @@ jobs:
           confere frontend/package.json "\"version\": \"$v\""
           confere backend/app/__init__.py "__version__ = \"$v\""
           confere backend/pyproject.toml "^version = \"$v\""
+          confere frontend/package-lock.json "\"version\": \"$v\""
           confere CHANGELOG.md "^## \[$v\]"
-          confere LEIA-ME-PRIMEIRO.txt "^LUME $v "
           if [ "$GITHUB_REF_TYPE" != "tag" ] && git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
             echo "::error::A tag v$v já existe. Use um número novo."
             falha=1
@@ -112,11 +117,13 @@ jobs:
           out="$RUNNER_TEMP/pkg"
           mkdir -p "$out" "$SAIDA"
           git archive --format=tar --prefix=lume/ HEAD -- \
-            LICENSE NOTICE README.md SECURITY.md CHANGELOG.md LEIA-ME-PRIMEIRO.txt .env.example \
-            configurar-windows.bat configurar-macos.command \
-            iniciar-windows.bat iniciar-macos.command \
-            scripts setup backend ':(exclude)backend/tests' \
-            docs/operacao.md docs/seguranca.md docs/licencas-de-terceiros.md \
+            LICENSE NOTICE README.md SECURITY.md CHANGELOG.md .env.example \
+            configurar-windows.bat configurar-macos.command configurar-linux.sh \
+            iniciar-windows.bat iniciar-macos.command iniciar-linux.sh \
+            backup-windows.bat backup-macos.command backup-linux.sh \
+            icones scripts backend ':(exclude)backend/tests' \
+            docs/operacao.md docs/requisitos.md docs/scripts.md docs/seguranca.md \
+            docs/licencas-de-terceiros.md \
             | tar -x -C "$out"
           mkdir -p "$out/lume/frontend"
           cp -r frontend/dist "$out/lume/frontend/dist"
@@ -131,6 +138,14 @@ jobs:
           cd "$dir/lume"
           test -f frontend/dist/index.html
           test ! -e frontend/package.json
+          # Os atalhos dos três sistemas vêm no ZIP; os de macOS e Linux, com permissão de execução.
+          for f in configurar-windows.bat iniciar-windows.bat backup-windows.bat icones/windows/Lume.ico; do
+            test -f "$f" || { echo "::error::Falta $f no ZIP."; exit 1; }
+          done
+          for f in configurar-macos.command iniciar-macos.command backup-macos.command \
+            configurar-linux.sh iniciar-linux.sh backup-linux.sh; do
+            test -x "$f" || { echo "::error::$f falta no ZIP ou está sem permissão de execução."; exit 1; }
+          done
           cd backend
           uv sync --locked
           uv run --frozen python -m app.cli setup
@@ -158,7 +173,7 @@ jobs:
         run: |
           awk -v v="$VERSAO" '
             $0 ~ "^## \\[" v "\\]" { found = 1; next }
-            found && /^## \[/ { exit }
+            found && /^## / { exit }
             found && /^\[.*\]: / { exit }
             found { print }
           ' CHANGELOG.md > "$SAIDA/notes.md"

@@ -5,6 +5,7 @@
 *.command  text eol=lf
 *.py       text eol=lf
 *.mako     text eol=lf
+# Os .ps1 também precisam de BOM (UTF-8 com BOM) para o Windows PowerShell 5.1 ler os acentos.
 *.ps1      text eol=crlf
 *.bat      text eol=crlf
 
@@ -16,3 +17,7 @@
 *.woff2    binary
 *.pdf      binary
 *.db       binary
+
+# Gerados pelo uv e pelo npm: o GitHub recolhe o diff deles nos pull requests.
+backend/uv.lock             linguist-generated=true
+frontend/package-lock.json  linguist-generated=true

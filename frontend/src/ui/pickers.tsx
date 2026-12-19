@@ -87,7 +87,7 @@ export function IconPicker({ value, onChange, color, label }: { value: string; o
             onClick={() => onChange(name)}
             className={cn(
               'grid aspect-square place-items-center rounded-[10px] transition-all duration-200 ease-apple active:scale-90 [&>svg]:size-[18px]',
-              selected ? 'text-white shadow-[0_4px_12px_rgba(0,0,0,0.25)]' : 'bg-fill-2 text-label-2 hover:bg-fill hover:text-label',
+              selected ? 'text-white' : 'bg-fill-2 text-label-2 hover:bg-fill hover:text-label',
             )}
             style={selected ? { background: color } : undefined}
           >

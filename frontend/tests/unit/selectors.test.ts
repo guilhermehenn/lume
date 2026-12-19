@@ -163,7 +163,7 @@ describe('Bens e Direitos (IRPF)', () => {
     assert.equal(c({ type: 'stock' }), '03 · 01')
     assert.equal(c({ type: 'fii' }), '07 · 03')
     assert.equal(c({ type: 'fiagro' }), '07 · 02')
-    // ETF de ações ou cripto: 07.06 desde o IRPF 2025 (antes 07.09; o app mostrava "07 · ?").
+    // ETF de ações ou cripto: 07.06 desde o IRPF 2025 (era 07.09).
     assert.equal(c({ type: 'etf' }), '07 · 06')
     assert.equal(c({ type: 'etf', fixedIncomeEtf: true }), '07 · 08')
     assert.equal(c({ type: 'bdr' }), '04 · 04')
@@ -194,7 +194,7 @@ describe('backup e dados de exemplo', () => {
 
   test('backup da v0.2 (com nome nas configurações) continua abrindo', () => {
     const { s } = world()
-    const old = { app: 'lume', format: 1, exportedAt: '2026-10-01T10:00:00Z', data: s, settings: { language: 'en', currency: 'USD', theme: 'light', name: 'Gui', hideValues: true, onboardingDone: true } }
+    const old = { app: 'lume', format: 1, exportedAt: '2026-10-01T10:00:00Z', data: s, settings: { language: 'en', currency: 'USD', theme: 'light', name: 'Maria', hideValues: true, onboardingDone: true } }
     const back = readBackup(JSON.stringify(old))
     assert.deepEqual(back.settings, { language: 'en', currency: 'USD', theme: 'light', hideValues: true, onboardingDone: true })
   })
@@ -230,9 +230,12 @@ describe('backup e dados de exemplo', () => {
       a.transactions.map((t) => [t.date, t.amount, t.counterparty]),
       b.transactions.map((t) => [t.date, t.amount, t.counterparty]),
     )
-    const months = new Set(a.transactions.map((t) => t.date.slice(0, 7)))
+    // As parcelas do cartão vencem também nos próximos meses; o resto vai até hoje.
+    const plain = a.transactions.filter((t) => !t.purchaseId)
+    const months = new Set(plain.map((t) => t.date.slice(0, 7)))
     assert.equal(months.size, 6)
-    assert.ok(a.transactions.every((t) => t.date <= '2026-11-20'))
+    assert.ok(plain.every((t) => t.date <= '2026-11-20'))
+    assert.ok(a.transactions.some((t) => t.purchaseId && t.date > '2026-11-20'))
     assert.ok(a.investments.length > 10)
     assert.equal(a.banks.filter((x) => x.isPrimary).length, 1)
   })

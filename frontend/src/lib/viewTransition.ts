@@ -8,9 +8,13 @@ interface ViewTransition {
 
 type WithTransitions = Document & { startViewTransition?: (update: () => void) => ViewTransition }
 
-/** Navegar de novo no meio de uma animação cancela a anterior: isso não é erro. */
+/**
+ * Navegar de novo no meio de uma animação cancela a anterior, e o navegador desiste da animação
+ * quando a página demora a se redesenhar (computador muito carregado: "TimeoutError"). Nos dois
+ * casos a página já mudou; só a animação não aconteceu, e isso não é erro.
+ */
 function ignoreSkipped(error: unknown): void {
-  if (!(error instanceof DOMException && error.name === 'AbortError')) throw error
+  if (!(error instanceof DOMException && (error.name === 'AbortError' || error.name === 'TimeoutError'))) throw error
 }
 
 export function canAnimateViews(): boolean {

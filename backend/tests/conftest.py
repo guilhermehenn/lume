@@ -18,11 +18,11 @@ def _reset_state() -> None:
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
     for key in list(os.environ):
-        if key.startswith("APP_"):
+        if key.startswith(("LUME_", "APP_")):
             monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("APP_IGNORE_DOTENV", "1")
-    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("APP_OPEN_BROWSER", "false")
+    monkeypatch.setenv("LUME_IGNORE_DOTENV", "1")
+    monkeypatch.setenv("LUME_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("LUME_OPEN_BROWSER", "false")
     _reset_state()
     yield tmp_path / "data"
     _reset_state()

@@ -5,7 +5,7 @@ import type { Kind, PaymentMethod } from '../../data/types'
 import { PAYMENT_METHODS } from '../../data/types'
 import { useI18n } from '../../i18n'
 import { Autocomplete, Select, type SelectOption } from '../../ui/inputs'
-import { ChoiceChips, Group, Row } from '../../ui/primitives'
+import { ChoiceChips, describedBy, Group, Row } from '../../ui/primitives'
 import { EntryDateRow } from './EntryDateRow'
 import type { Errors } from './InvestmentFields'
 
@@ -47,6 +47,7 @@ export function TransactionFields({
           value={form.counterparty}
           maxLength={LIMITS.counterparty}
           invalid={Boolean(errors.counterparty)}
+          aria-describedby={describedBy('entry-counterparty', { error: errors.counterparty })['aria-describedby']}
           placeholder={income ? t('form.receivedFromPlaceholder') : t('form.paidToPlaceholder')}
           suggestions={suggestions}
           onChange={onCounterparty}
@@ -60,6 +61,7 @@ export function TransactionFields({
           options={categories}
           placeholder={t('form.morePlaceholder')}
           invalid={Boolean(errors.categoryId)}
+          aria-describedby={describedBy('entry-category', { error: errors.categoryId })['aria-describedby']}
           onChange={(v) => set('categoryId', v)}
         />
       </Row>
@@ -71,6 +73,7 @@ export function TransactionFields({
           options={banks}
           placeholder={t('form.morePlaceholder')}
           invalid={Boolean(errors.bankId)}
+          aria-describedby={describedBy('entry-bank', { error: errors.bankId })['aria-describedby']}
           onChange={(v) => set('bankId', v)}
         />
       </Row>

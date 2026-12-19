@@ -38,7 +38,8 @@ export function digitsToCents(text: string): number {
  * Retorna null se não for um número válido.
  */
 export function parseMoneyText(text: string): number | null {
-  const cleaned = text.replace(/[^\d.,-]/g, '')
+  // O Lume escreve o negativo com o sinal de menos tipográfico ("−R$ 50,00"): colado, vale como "-".
+  const cleaned = text.replace(/\u2212/g, '-').replace(/[^\d.,-]/g, '')
   if (!/\d/.test(cleaned)) return null
   const negative = cleaned.startsWith('-')
   const body = cleaned.replace(/-/g, '')
@@ -80,10 +81,40 @@ export function totalFromQuantity(quantity: number, unitPriceCents: number, fees
   return Math.round(quantity * unitPriceCents) + Math.max(0, feesCents)
 }
 
-/** Lê quantidades com vírgula ou ponto decimal ("0,5", "1.234,5678", "0.00098"). null se inválido. */
-export function parseDecimal(text: string): number | null {
+/**
+ * Número para editar num campo: sem separador de milhar ("1500,5", não "1.500,5"). Com o
+ * separador, "1.500" voltaria a ser lido como 1,5 ao mexer no campo (veja `parseDecimal`).
+ */
+export function formatEditableNumber(value: number, locale: string, maxFractionDigits = 8): string {
+  return cachedFormatter(`edit|${locale}|${maxFractionDigits}`, () => new Intl.NumberFormat(locale, { maximumFractionDigits: maxFractionDigits, useGrouping: false })).format(value)
+}
+
+/** Separador de milhar do idioma ("." em português e espanhol, "," em inglês). */
+function groupSeparator(locale: string): string | undefined {
+  return cachedFormatter(`group|${locale}`, () => new Intl.NumberFormat(locale).formatToParts(10000).find((p) => p.type === 'group')?.value)
+}
+
+/**
+ * Lê quantidades com vírgula ou ponto decimal ("0,5", "1.234,5678", "0.00098"). null se inválido.
+ *
+ * Com `locale`, um número escrito como o Lume mostra naquele idioma ("1.500" em português, "1,500"
+ * em inglês) é lido com o separador de milhar dele: quem copia "Em carteira: 1.500" e cola no
+ * campo quer 1500, não 1,5. Só vale para grupos de 3 dígitos depois de um começo de 1 a 3
+ * dígitos sem zero na frente: "0.001", "1.5" e "1.2345" continuam decimais.
+ */
+export function parseDecimal(text: string, locale?: string): number | null {
   let s = text.trim().replace(/\s/g, '')
   if (!s) return null
+  const group = locale ? groupSeparator(locale) : undefined
+  if (group === '.' || group === ',') {
+    const decimal = group === '.' ? ',' : '.'
+    const g = group === '.' ? '\\.' : ','
+    const d = decimal === '.' ? '\\.' : ','
+    if (new RegExp(`^[1-9]\\d{0,2}(${g}\\d{3})+(${d}\\d+)?$`).test(s)) {
+      const value = Number.parseFloat(s.split(group).join('').replace(decimal, '.'))
+      return Number.isFinite(value) ? value : null
+    }
+  }
   const comma = s.lastIndexOf(',')
   const dot = s.lastIndexOf('.')
   if (comma >= 0 && dot >= 0) {

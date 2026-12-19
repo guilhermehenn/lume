@@ -2,26 +2,31 @@
 // posto de principal vão para o banco escolhido, e o saldo total não muda. Sem lançamentos, o
 // banco só sai, e o aviso diz se um saldo inicial deixa de contar.
 
-import { useState } from 'react'
-import { actions, captureUndoAction, useData } from '../../data/store'
+import { useEffect, useState } from 'react'
+import { bankCards, DataError, LIMITS } from '../../data/model'
+import { actions, useData } from '../../data/store'
 import type { Bank } from '../../data/types'
 import { useI18n } from '../../i18n'
 import { BankAvatar, MASK, useHidden, useLatest } from '../../ui/display'
 import { Select } from '../../ui/inputs'
 import { ConfirmDialog } from '../../ui/Sheet'
 import { toast } from '../../ui/toast'
+import { byBankName } from './list'
 
 export function DeleteBankDialog({
   bank: current,
   count: currentCount,
   onClose,
   onDeleted,
+  fromSheet = false,
 }: {
   bank: Bank | null
   /** Lançamentos e operações de investimento do banco (a tela já tem essa conta). */
   count: number
   onClose: () => void
   onDeleted?: () => void
+  /** Aberta pelo "Excluir" da folha de edição: se o banco sumir, quem avisa é a folha (um aviso só). */
+  fromSheet?: boolean
 }) {
   const data = useData()
   // Mantém o conteúdo enquanto o diálogo faz a animação de saída.
@@ -30,29 +35,61 @@ export function DeleteBankDialog({
   const i18n = useI18n()
   const { t } = i18n
   const [picked, setPicked] = useState<string | undefined>()
-  const others = data.banks.filter((b) => b.id !== bank?.id).sort((a, b) => a.name.localeCompare(b.name))
+  const others = data.banks.filter((b) => b.id !== bank?.id).sort(byBankName)
   // Sugestão: o principal (se não for o que sai). A pessoa pode trocar antes de confirmar.
   const target = picked ?? others.find((b) => b.isPrimary)?.id
   const targetBank = others.find((b) => b.id === target)
-  const moving = count > 0
+  // Cartão cuja fatura é paga por este banco: passa para o destino junto com os lançamentos.
+  const cards = bank ? bankCards(data, bank.id) : 0
+  const moving = count > 0 || cards > 0
   const blocked = moving && others.length === 0
 
   const reset = () => {
     setPicked(undefined)
     onClose()
   }
+  // Excluído em outra aba com a pergunta aberta: avisa e fecha. Antes, confirmar dizia "Algo deu errado".
+  const gone = current !== null && !data.banks.some((b) => b.id === current.id)
+  useEffect(() => {
+    if (!gone) return
+    if (!fromSheet) toast.error(t('errors.notFound'))
+    reset()
+    // Só o banco sumir conta (reset é refeito a cada desenho).
+  }, [gone, fromSheet, t])
   const confirm = () => {
     if (!current || !bank) return
     try {
-      actions.deleteBank(bank.id, moving ? target : undefined)
+      const deletion = actions.deleteBank(bank.id, moving ? target : undefined)
       const message =
-        moving && targetBank ? t('banks.deletedMoved', { name: bank.name, count, target: targetBank.name }) : t('banks.deleted')
-      toast(message, { action: captureUndoAction(t('common.undo')) })
+        count > 0 && targetBank ? t('banks.deletedMoved', { name: bank.name, count, target: targetBank.name }) : t('banks.deletedNamed', { name: bank.name })
+      // "Desfazer" põe de volta este banco e desfaz só o que a exclusão dele mudou (veja restoreBank).
+      toast(message, { action: { label: t('common.undo'), onClick: () => undoDeletion(deletion) } })
       onDeleted?.()
-    } catch {
-      toast.error(t('errors.generic'))
+    } catch (err) {
+      // O saldo inicial do destino passaria do valor máximo: a pergunta fica aberta para escolher
+      // outro destino. Antes: "Algo deu errado. Tente de novo." e a pergunta fechava.
+      if (err instanceof DataError && err.field === 'initialBalance' && targetBank) {
+        toast.error(t('banks.initialTooHigh', { target: targetBank.name, max: i18n.money(LIMITS.maxAmount) }))
+        return
+      }
+      toast.error(err instanceof DataError && err.code === 'not-found' ? t('errors.notFound') : t('errors.generic'))
     }
     reset()
+  }
+  const undoDeletion = (deletion: Parameters<typeof actions.restoreBank>[0]) => {
+    try {
+      actions.restoreBank(deletion)
+      toast(t('banks.restored', { name: deletion.bank.name }))
+    } catch (err) {
+      const code = err instanceof DataError ? err.code : null
+      toast.error(
+        code === 'duplicate'
+          ? t('banks.undoDuplicate', { name: deletion.bank.name })
+          : code === 'limit'
+            ? t('banks.limit', { max: LIMITS.banks })
+            : t('banks.undoFailed'),
+      )
+    }
   }
 
   const hidden = useHidden()
@@ -61,6 +98,7 @@ export function DeleteBankDialog({
   if (bank && moving && !blocked) {
     if (bank.initialBalance !== 0) notes.push(t('banks.movesInitial', { amount: amount(bank.initialBalance) }))
     if (bank.isPrimary) notes.push(targetBank ? t('banks.primaryMoves', { name: targetBank.name }) : t('banks.primaryMovesUnchosen'))
+    if (cards > 0) notes.push(t('banks.cardsMove', { count: cards }))
   } else if (bank && !moving && bank.initialBalance !== 0) {
     notes.push(t('banks.dropsInitial', { amount: amount(bank.initialBalance) }))
   }
@@ -71,7 +109,7 @@ export function DeleteBankDialog({
       onClose={reset}
       onConfirm={confirm}
       title={t('banks.deleteTitle', { name: bank?.name ?? '' })}
-      body={blocked ? t('banks.noTarget', { count }) : moving ? t('banks.inUse', { count }) : t('banks.deleteBody')}
+      body={blocked ? t('banks.noTarget', { count: count || cards }) : moving ? (count > 0 ? t('banks.inUse', { count }) : t('banks.inUseCards', { count: cards })) : t('banks.deleteBody')}
       confirmLabel={moving ? t('banks.deleteAndMove') : t('common.delete')}
       cancelLabel={t('common.cancel')}
       confirmDisabled={moving && !targetBank}

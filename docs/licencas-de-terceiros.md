@@ -1,8 +1,8 @@
 # Licenças de terceiros
 
 O Lume é distribuído sob a [AGPL-3.0](../LICENSE). Ele usa as bibliotecas, fontes e fontes de
-dados abaixo, todas com licenças compatíveis. A lista vale para a versão 1.0; as versões exatas
-estão em `backend/uv.lock` e em `frontend/package.json`.
+dados abaixo, todas com licenças compatíveis. As versões exatas estão em `backend/uv.lock` e em
+`frontend/package.json`; ao incluir uma dependência, inclua-a também aqui.
 
 ## Back-end (Python)
 
@@ -62,7 +62,7 @@ Além delas vêm as dependências indiretas listadas no `uv.lock` (por exemplo `
 | Item | Licença | Arquivo |
 |---|---|---|
 | Fonte [Inter](https://rsms.me/inter/) | SIL Open Font License 1.1 | `frontend/public/fonts/LICENSE-Inter.txt` |
-| Nome, ícone e logotipo do Lume | Marca do projeto: veja "Nome e logotipo" no README | `frontend/public/favicon.svg` |
+| Nome, ícone e logotipo do Lume | Marca do projeto: veja "Nome e logotipo" no README | `frontend/public/` (`favicon.svg`, `favicon.ico`, `apple-touch-icon.png`), e `docs/img/icone.svg` |
 
 ## Fontes de dados
 

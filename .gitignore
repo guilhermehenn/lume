@@ -1,5 +1,10 @@
+# O que fica fora do Git. Vão para o Git, de propósito: backend/uv.lock e
+# frontend/package-lock.json (versões travadas) e o .env.example.
+
 # Configuração local (pode ter caminhos pessoais)
 .env
+.env.*
+!.env.example
 
 # Dados: o banco e os backups ficam FORA do projeto, mas por garantia
 *.db
@@ -17,13 +22,18 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Node / front-end
+# Node e interface
 node_modules/
+npm-debug.log*
 frontend/dist/
-frontend/.build-tmp/
+frontend/dist.anterior/
+frontend/dist.novo/
+frontend/test-results/
+frontend/playwright-report/
+*.tsbuildinfo
 
-# Logs do setup
-setup/logs/
+# Logs da configuração
+scripts/logs/
 
 # Sistemas operacionais e editores
 .DS_Store
@@ -31,7 +41,3 @@ Thumbs.db
 desktop.ini
 .idea/
 *.swp
-
-# O uv.lock DEVE ir para o Git (versões travadas). Não ignore.
-frontend/test-results/
-frontend/playwright-report/

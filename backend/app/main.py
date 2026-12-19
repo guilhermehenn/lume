@@ -1,7 +1,7 @@
 """Aplicação FastAPI.
 
 Serve a API em /api e, na raiz (/), o front-end compilado (frontend/dist).
-Enquanto o front não existe, serve uma página provisória de status (app/web).
+Enquanto o front-end não foi montado (frontend/dist), serve uma página de status (app/web).
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -28,8 +29,13 @@ PLACEHOLDER_DIR = APP_DIR / "web"
 
 
 def static_dir() -> Path:
-    dist = get_settings().project_root / "frontend" / "dist"
-    return dist if (dist / "index.html").is_file() else PLACEHOLDER_DIR
+    """A interface compilada. Se a configuração foi fechada bem na troca da interface nova pela
+    antiga (``dist`` já fora do lugar), usa a anterior, que a configuração guarda até o fim."""
+    frontend = get_settings().project_root / "frontend"
+    for candidate in (frontend / "dist", frontend / "dist.anterior"):
+        if (candidate / "index.html").is_file():
+            return candidate
+    return PLACEHOLDER_DIR
 
 
 def create_app(*, extra_allowed_hosts: tuple[str, ...] = ()) -> FastAPI:
@@ -58,6 +64,22 @@ def create_app(*, extra_allowed_hosts: tuple[str, ...] = ()) -> FastAPI:
     app.include_router(backups.router, prefix="/api")
     app.include_router(market.router, prefix="/api")
     app.include_router(vaults.router, prefix="/api")
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_body(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        # O formato de `docs/api.md` (`invalid`), só com o lugar do erro: a resposta padrão do
+        # FastAPI devolvia o valor recebido, até uma senha longa demais.
+        # Num JSON quebrado, o "lugar" é a posição do erro no texto, não um campo.
+        fields = sorted(
+            {
+                ".".join(str(p) for p in err.get("loc", ())[1:])
+                for err in exc.errors()
+                if err.get("type") != "json_invalid"
+            }
+        )
+        named = [f for f in fields if f]
+        message = f"Dados inválidos: {', '.join(named)}." if named else "Dados inválidos."
+        return JSONResponse({"detail": {"code": "invalid", "message": message}}, status_code=422)
 
     @app.exception_handler(sqlite3.OperationalError)
     async def storage_error(_request: Request, exc: sqlite3.OperationalError) -> JSONResponse:

@@ -1,15 +1,21 @@
-// Relatórios: relatório salvo (nome, período relativo, filtros limpos), filtros e agrupamento sem
-// acento, meses de um período longo e a posição em 31/12 (PGBL, CNPJ, resultado, desempenho).
+// Relatórios: relatório salvo (nome, período relativo, filtros limpos) e o "Desfazer" da
+// exclusão, outra janela excluindo o que um relatório filtra, filtros e agrupamento sem acento,
+// meses de um período longo, médias por mês, a posição em 31/12 (PGBL, CNPJ, resultado) e a
+// veracidade dos cálculos de cada aba contra uma conta feita aqui.
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { parseData } from '../../src/data/backup'
 import { availableYears, yearPositions } from '../../src/data/exporters'
-import { createSeedData, DataError, LIMITS, saveInvestment, saveReport, saveTransaction, type InvestmentInput } from '../../src/data/model'
-import { counterpartyLabels, filterTransactions, groupTransactions } from '../../src/data/selectors'
-import type { DataState, Investment, ReportFilters, SavedReport } from '../../src/data/types'
+import { createSeedData, DataError, deleteBank, deleteCategory, deleteReportUndoable, LIMITS, restoreReport, saveInvestment, saveReport, saveTransaction, type InvestmentInput } from '../../src/data/model'
+import { categoryTotals, counterpartyLabels, filterTransactions, groupTransactions, monthlyAverages, monthlySeries, periodSummary } from '../../src/data/selectors'
+import type { DataState, Investment, Kind, ReportFilters, ReportGroupBy, SavedReport, Transaction } from '../../src/data/types'
 import { monthsBetween, reportPeriod } from '../../src/lib/period'
-import { exportContext, createI18n } from '../../src/i18n'
+import { createI18n, exportContext } from '../../src/i18n'
+import { diff, rebase } from '../../src/data/sync'
+import { monthOf } from '../../src/lib/dates'
+import { normalize } from '../../src/lib/text'
+import { listOrTable, tableWidth, type TableColumn } from '../../src/screens/reports/parts'
 
 const NOW = '2026-11-21T12:00:00.000Z'
 
@@ -127,7 +133,7 @@ describe('personalizado', () => {
 })
 
 describe('investimentos para o IR', () => {
-  const ctx = exportContext(createI18n('pt', 'BRL'), 'Guilherme Henn')
+  const ctx = exportContext(createI18n('pt', 'BRL'), 'Maria Souza')
 
   test('PGBL fica no fim, sem grupo; CNPJ mais recente; resultado só do ano', () => {
     const w = seed()
@@ -176,3 +182,281 @@ describe('investimentos para o IR', () => {
     assert.ok(availableYears(state, new Date(2026, 10, 21)).includes(2026))
   })
 })
+
+const T0 = '2026-11-01T00:00:00.000Z'
+const LATER = '2026-11-29T12:00:00.000Z'
+
+function world() {
+  let s: DataState = createSeedData(T0)
+  const cat = (key: string) => s.categories.find((c) => c.nameKey === key)!.id
+  const bank = s.banks.find((b) => b.name === 'Nubank')!.id
+  const report = (name: string, categoryIds: string[] = [], bankIds: string[] = []) => {
+    const [next, saved] = saveReport(s, { name, filters: { kinds: ['expense'], categoryIds, bankIds, preset: 'thisMonth' }, groupBy: 'category' }, T0)
+    s = next
+    return saved
+  }
+  return {
+    get s() {
+      return s
+    },
+    set s(next: DataState) {
+      s = next
+    },
+    cat,
+    bank,
+    report,
+  }
+}
+
+describe('"Desfazer" da exclusão de um relatório salvo', () => {
+  test('sem nada no meio, o relatório volta exatamente como era (no fim da lista, como no servidor)', () => {
+    const w = world()
+    w.report('Carro', [w.cat('transport')])
+    w.report('Mercado', [w.cat('groceries')])
+    w.report('Lazer')
+    const before = w.s
+    const [after, deletion] = deleteReportUndoable(before, before.reports[1].id)
+    assert.deepEqual(after.reports.map((r) => r.name), ['Carro', 'Lazer'])
+    const back = restoreReport(after, deletion)
+    assert.deepEqual(back.reports.map((r) => r.name), ['Carro', 'Lazer', 'Mercado'])
+    assert.deepEqual(back.reports[2], before.reports[1])
+    assert.deepEqual({ ...back, reports: [] }, { ...before, reports: [] })
+  })
+
+  test('duas exclusões seguidas: cada "Desfazer" traz o seu, em qualquer ordem', () => {
+    const w = world()
+    const a = w.report('Carro')
+    const b = w.report('Mercado')
+    const [s1, da] = deleteReportUndoable(w.s, a.id)
+    const [s2, db] = deleteReportUndoable(s1, b.id)
+    const backA = restoreReport(s2, da)
+    assert.deepEqual(backA.reports.map((r) => r.name), ['Carro'])
+    assert.deepEqual(restoreReport(backA, db).reports.map((r) => r.name), ['Carro', 'Mercado'])
+    assert.deepEqual(restoreReport(s2, db).reports.map((r) => r.name), ['Mercado'])
+  })
+
+  test('outra alteração no meio continua; a categoria excluída nesse meio-tempo sai do filtro', () => {
+    const w = world()
+    const pets = w.cat('pets')
+    const r = w.report('Bichos', [pets, w.cat('groceries')], [w.bank])
+    const [s1, d] = deleteReportUndoable(w.s, r.id)
+    const [s2] = saveReport(s1, { name: 'Outro', filters: { kinds: [], categoryIds: [], bankIds: [] }, groupBy: 'month' }, LATER)
+    const s3 = deleteCategory(s2, pets)
+    const back = restoreReport(s3, d)
+    assert.deepEqual(back.reports.map((x) => x.name), ['Outro', 'Bichos'])
+    assert.deepEqual(back.reports[1].filters.categoryIds, [w.cat('groceries')])
+    assert.deepEqual(back.reports[1].filters.bankIds, [w.bank])
+  })
+
+  test('recusas: já voltou, outro relatório ganhou o nome (sem acento e maiúsculas), limite', () => {
+    const w = world()
+    const r = w.report('Gastos do mês')
+    const [s1, d] = deleteReportUndoable(w.s, r.id)
+    assert.throws(() => restoreReport(restoreReport(s1, d), d), (e) => e instanceof DataError && e.code === 'invalid')
+    const [s2] = saveReport(s1, { name: 'GASTOS DO MES', filters: { kinds: [], categoryIds: [], bankIds: [] }, groupBy: 'month' }, LATER)
+    assert.throws(() => restoreReport(s2, d), (e) => e instanceof DataError && e.code === 'duplicate')
+    let full = s1
+    for (let i = 0; i < LIMITS.reports; i++) [full] = saveReport(full, { name: `R${i}`, filters: { kinds: [], categoryIds: [], bankIds: [] }, groupBy: 'month' }, LATER)
+    assert.throws(() => restoreReport(full, d), (e) => e instanceof DataError && e.code === 'limit')
+  })
+})
+
+describe('outra janela gravou antes (rebase)', () => {
+  test('relatório salvo aqui com a categoria que a outra janela excluiu: a categoria sai do filtro, o resto do lote fica', () => {
+    const w = world()
+    const base = w.s
+    const pets = w.cat('pets')
+    let local = base
+    ;[local] = saveReport(local, { name: 'Bichos e mercado', filters: { kinds: ['expense'], categoryIds: [pets, w.cat('groceries')], bankIds: [] }, groupBy: 'category' }, LATER)
+    ;[local] = saveTransaction(local, { kind: 'expense', amount: 1_000, date: '2026-11-12', bankId: w.bank, categoryId: w.cat('groceries'), counterparty: 'Pão' }, LATER)
+    const pending = diff(base, local)
+    const server = deleteCategory(base, pets)
+    const merged = rebase(server, pending, local)
+    const saved = merged.reports.find((r) => r.name === 'Bichos e mercado')!
+    assert.deepEqual(saved.filters.categoryIds, [w.cat('groceries')])
+    assert.deepEqual((pending.upserts.reports.get(saved.id) as typeof saved).filters.categoryIds, [w.cat('groceries')])
+    assert.equal(pending.upserts.transactions.size, 1)
+    assert.equal(merged.categories.some((c) => c.id === pets), false)
+  })
+
+  test('categoria (ou banco) excluída aqui que um relatório salvo lá filtra: sai do filtro dele, no mesmo lote', () => {
+    const w = world()
+    const base = w.s
+    const pets = w.cat('pets')
+    const inter = base.banks.find((b) => b.name === 'Inter')!.id
+    const local = deleteBank(deleteCategory(base, pets), inter)
+    const pending = diff(base, local)
+    const [server, there] = saveReport(base, { name: 'Lá', filters: { kinds: [], categoryIds: [pets], bankIds: [inter, w.bank] }, groupBy: 'bank' }, LATER)
+    const merged = rebase(server, pending, local)
+    const fixed = merged.reports.find((r) => r.id === there.id)!
+    assert.deepEqual(fixed.filters.categoryIds, [])
+    assert.deepEqual(fixed.filters.bankIds, [w.bank])
+    assert.ok(pending.upserts.reports.has(there.id))
+    assert.ok(pending.deletes.categories.has(pets) && pending.deletes.banks.has(inter))
+  })
+
+  test('sem conflito de referência, os relatórios não entram no lote', () => {
+    const w = world()
+    w.report('Mercado', [w.cat('groceries')])
+    const base = w.s
+    const [local] = saveTransaction(base, { kind: 'expense', amount: 100, date: '2026-11-12', bankId: w.bank, categoryId: w.cat('groceries'), counterparty: 'X' }, LATER)
+    const pending = diff(base, local)
+    const server = deleteCategory(base, w.cat('pets'))
+    const merged = rebase(server, pending, local)
+    assert.equal(pending.upserts.reports.size, 0)
+    assert.equal(merged.reports[0], server.reports[0])
+  })
+})
+
+/** Cofre com lançamentos sorteados (sempre os mesmos: gerador com semente). */
+function randomWorld(seed: number, count = 400) {
+  let x = seed
+  const rnd = () => ((x = (x * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648)
+  let s: DataState = createSeedData(T0)
+  const banks = s.banks.slice(0, 4).map((b) => b.id)
+  const cats = (kind: Kind) => s.categories.filter((c) => c.kind === kind).map((c) => c.id)
+  const names = ['Padaria do Zé', 'padaria do ze', 'Café Central', 'CAFE CENTRAL', 'Uber', 'Salário', 'Aluguel']
+  for (let i = 0; i < count; i++) {
+    const kind: Kind = rnd() < 0.2 ? 'income' : 'expense'
+    const list = cats(kind)
+    const month = 1 + Math.floor(rnd() * 14)
+    const date = `${month > 12 ? 2027 : 2026}-${String(((month - 1) % 12) + 1).padStart(2, '0')}-${String(1 + Math.floor(rnd() * 28)).padStart(2, '0')}`
+    ;[s] = saveTransaction(
+      s,
+      { kind, amount: 1 + Math.floor(rnd() * 500_000), date, bankId: banks[Math.floor(rnd() * banks.length)], categoryId: list[Math.floor(rnd() * list.length)], counterparty: names[Math.floor(rnd() * names.length)] },
+      T0,
+    )
+  }
+  return { s, rnd, banks }
+}
+
+describe('veracidade: cada cálculo contra a conta lançamento por lançamento', () => {
+  test('visão geral, por categoria, evolução e personalizado (60 cofres sorteados)', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const { s, rnd, banks } = randomWorld(seed, 150)
+      const from = `2026-${String(1 + Math.floor(rnd() * 6)).padStart(2, '0')}-01`
+      const to = `2026-${String(7 + Math.floor(rnd() * 6)).padStart(2, '0')}-28`
+      const inside = s.transactions.filter((t) => t.date >= from && t.date <= to)
+      const sum = (list: Transaction[], kind: Kind) => list.filter((t) => t.kind === kind).reduce((a, t) => a + t.amount, 0)
+      const summary = periodSummary(s, from, to)
+      assert.equal(summary.income, sum(inside, 'income'))
+      assert.equal(summary.expense, sum(inside, 'expense'))
+      for (const kind of ['expense', 'income'] as Kind[]) {
+        const totals = categoryTotals(s, kind, from, to)
+        assert.equal(totals.reduce((a, g) => a + g.total, 0), sum(inside, kind))
+        for (const g of totals) assert.equal(g.total, sum(inside.filter((t) => t.categoryId === g.key), kind))
+      }
+      const months = ['2026-01', '2026-06', '2026-12', '2027-02']
+      for (const p of monthlySeries(s, months)) {
+        const m = s.transactions.filter((t) => monthOf(t.date) === p.month)
+        assert.equal(p.income, sum(m, 'income'))
+        assert.equal(p.expense, sum(m, 'expense'))
+      }
+      const bankIds = rnd() < 0.5 ? [banks[0]] : []
+      const list = filterTransactions(s, { from, to, kinds: [], categoryIds: [], bankIds, text: rnd() < 0.3 ? 'cafe' : undefined })
+      for (const groupBy of ['category', 'bank', 'month', 'counterparty'] as ReportGroupBy[]) {
+        const rows = groupTransactions(list, groupBy)
+        assert.equal(rows.reduce((a, r) => a + r.count, 0), list.length)
+        assert.equal(rows.reduce((a, r) => a + r.expense, 0), sum(list, 'expense'))
+        if (groupBy === 'counterparty') {
+          // "Padaria do Zé" e "padaria do ze" num grupo só.
+          assert.equal(new Set(rows.map((r) => r.key)).size, new Set(list.map((t) => normalize(t.counterparty))).size)
+        }
+      }
+    }
+  })
+
+  test('médias por mês: só os meses que já começaram, sem o agendado dos meses seguintes', () => {
+    let s: DataState = createSeedData(T0)
+    const bank = s.banks[0].id
+    const rent = s.categories.find((c) => c.nameKey === 'housing')!.id
+    // Aluguel de 2.000 de janeiro a dezembro de 2026 (dezembro ainda agendado em novembro).
+    for (let m = 1; m <= 12; m++) [s] = saveTransaction(s, { kind: 'expense', amount: 200_000, date: `2026-${String(m).padStart(2, '0')}-05`, bankId: bank, categoryId: rent, counterparty: 'Imobiliária' }, T0)
+    const avg = monthlyAverages(s, '2026-01-01', '2026-12-31', '2026-11-29')!
+    assert.equal(avg.months, 11)
+    // Com o agendado de dezembro, seriam 24.000 / 11 = 2.181,82 por mês, mais do que o aluguel.
+    assert.equal(avg.expense, 200_000)
+    assert.equal(monthlyAverages(s, '2026-11-01', '2026-11-30', '2026-11-29'), null)
+    assert.equal(monthlyAverages(s, '2027-01-01', '2027-03-31', '2026-11-29'), null)
+    assert.equal(monthlyAverages(s, '2025-01-01', '2025-12-31', '2026-11-29')!.months, 12)
+  })
+
+  test('100 mil lançamentos com 30 mil "Pago a": filtrar e agrupar cabe numa tecla', () => {
+    const s: DataState = { ...createSeedData(T0), transactions: [] }
+    const bank = s.banks[0].id
+    const cat = s.categories.find((c) => c.kind === 'expense')!.id
+    s.transactions = Array.from({ length: 100_000 }, (_, i) => ({
+      id: `t${i}`,
+      kind: 'expense' as const,
+      amount: 100 + (i % 997),
+      date: `2026-${String((i % 12) + 1).padStart(2, '0')}-10`,
+      bankId: bank,
+      categoryId: cat,
+      counterparty: `Loja ${i % 30_000}`,
+      createdAt: T0,
+      updatedAt: T0,
+    }))
+    const filters = { from: '2026-01-01', to: '2026-12-31', kinds: [], categoryIds: [], bankIds: [] }
+    groupTransactions(filterTransactions(s, filters), 'counterparty')
+    const t0 = performance.now()
+    const rows = groupTransactions(filterTransactions(s, { ...filters, text: 'loja 1' }), 'counterparty')
+    const ms = performance.now() - t0
+    assert.equal(rows.length, 11_111)
+    assert.ok(ms < 400, `${ms.toFixed(1)} ms`)
+  })
+})
+
+test('textos da tela nos três idiomas', () => {
+  for (const lang of ['pt', 'en', 'es'] as const) {
+    const t = createI18n(lang, 'BRL').t
+    for (const key of ['reports.deletedNamed', 'reports.restored', 'reports.undoDuplicate'] as const) {
+      const text = t(key, { name: 'Carro' })
+      assert.ok(text.includes('Carro') && !text.includes('{'), `${lang}: ${key}`)
+    }
+    assert.ok(t('reports.showMore', { count: 3 }).includes('3'), lang)
+    assert.ok(!t('reports.undoFailed').includes('{') && !t('reports.drillPrefix').includes('{'), lang)
+  }
+})
+
+describe('tabela ou lista', () => {
+  // Evolução em português, 12 meses com receitas de R$ 9.734,56 e despesas de R$ 7.483,33 por mês
+  // e R$ 1.500,00 aplicados: no Chrome, a tabela mede 705 px no mínimo.
+  const months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'].map((m) => `${m} de 2026`)
+  const evolution = (scale: number): TableColumn[] => {
+    const i18n = createI18n('pt', 'BRL')
+    const all = (monthly: number) => [...months.map(() => i18n.money(monthly * scale)), i18n.money(monthly * scale * 12)]
+    return [
+      { pad: 48, header: 'Mês', words: [...months, 'Total'] },
+      { pad: 24, header: 'Receitas', numbers: all(973_456) },
+      { pad: 24, header: 'Despesas', numbers: all(748_333) },
+      { pad: 24, header: 'Saldo', numbers: all(225_123) },
+      { pad: 24, header: 'Taxa de poupança', numbers: ['23,1%'] },
+      { pad: 48, header: 'Investido (líquido)', numbers: all(150_000) },
+    ]
+  }
+
+  test('a estimativa nunca fica abaixo da medida no navegador (senão a tabela passa do cartão) e fica perto dela', () => {
+    const px = tableWidth(evolution(1))
+    assert.ok(px >= 705, `${px}`)
+    assert.ok(px <= 705 * 1.1, `${px}`)
+  })
+
+  test('valores maiores pedem mais largura; o cabeçalho conta, e a margem da etiqueta só nas linhas', () => {
+    assert.ok(tableWidth(evolution(60)) > tableWidth(evolution(1)))
+    const header = tableWidth([{ pad: 0, header: 'Grupo · Código', nowrap: true, numbers: ['03 · 01'], extra: 12 }])
+    assert.equal(header, tableWidth([{ pad: 0, header: 'Grupo · Código', nowrap: true }]))
+    assert.ok(tableWidth([{ pad: 0, header: 'Taxa de poupança' }]) < tableWidth([{ pad: 0, header: 'Taxa de poupança', nowrap: true }]))
+    // O nome do grupo corta em 16rem: um nome de 120 letras não pede mais que isso.
+    assert.equal(tableWidth([{ pad: 48, header: 'Categoria', line: { texts: ['Associação dos Moradores do Condomínio Residencial Jardim das Flores'.repeat(2)], cap: 256 } }]), 48 + 256)
+  })
+
+  test('de 2 em 2rem, sempre arredondando para cima; mais larga que o maior cartão, sempre a lista', () => {
+    assert.deepEqual(listOrTable(300), { list: '@min-[30rem]:hidden', table: '@max-[30rem]:hidden' })
+    assert.deepEqual(listOrTable(480), { list: '@min-[30rem]:hidden', table: '@max-[30rem]:hidden' })
+    assert.deepEqual(listOrTable(481), { list: '@min-[32rem]:hidden', table: '@max-[32rem]:hidden' })
+    assert.deepEqual(listOrTable(705), { list: '@min-[46rem]:hidden', table: '@max-[46rem]:hidden' })
+    assert.deepEqual(listOrTable(78 * 16), { list: '@min-[78rem]:hidden', table: '@max-[78rem]:hidden' })
+    assert.deepEqual(listOrTable(78 * 16 + 1), { list: '', table: 'hidden' })
+  })
+})
+

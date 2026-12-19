@@ -13,8 +13,6 @@ import dataclasses
 import functools
 import json
 import sqlite3
-import sys
-import time
 from collections.abc import Callable, Hashable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,9 +22,10 @@ from typing import Any
 from pydantic import ValidationError
 from pydantic.alias_generators import to_camel
 
+from app.core import sqlite
 from app.vaults import models
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 5
 #: Marca no cabeçalho do arquivo ("LUME"), para reconhecer um cofre mesmo fora da pasta.
 APPLICATION_ID = 0x4C554D45
 
@@ -151,6 +150,80 @@ _MIGRATIONS: dict[int, str] = {
     CREATE UNIQUE INDEX ux_banks_one_primary ON banks (is_primary) WHERE is_primary = 1;
     PRAGMA application_id = 1280658757;
     """,
+    # v1.1.0: lembretes de contas a pagar e a receber (únicas, mensais ou parceladas). Não
+    # apontam para banco nem categoria: viram lançamento só quando são pagos.
+    3: """
+    CREATE TABLE reminders (
+        id           TEXT PRIMARY KEY,
+        kind         TEXT NOT NULL,
+        title        TEXT NOT NULL,
+        counterparty TEXT,
+        amount       INTEGER,
+        paid_amount  INTEGER,
+        repeat       TEXT NOT NULL,
+        due_date     TEXT,
+        due_day      INTEGER,
+        installments INTEGER,
+        paid         INTEGER,
+        note         TEXT,
+        done_at      TEXT,
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+    );
+    """,
+    # v1.2.0: cartões de crédito e compras no cartão. Cada parcela é um lançamento (na data de
+    # vencimento da fatura) que aponta para a compra; a mesma parcela não aparece duas vezes.
+    4: """
+    CREATE TABLE cards (
+        id           TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        bank_id      TEXT NOT NULL REFERENCES banks (id),
+        closing_day  INTEGER NOT NULL,
+        due_day      INTEGER NOT NULL,
+        credit_limit INTEGER,
+        color        TEXT NOT NULL,
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+    );
+    CREATE TABLE purchases (
+        id                TEXT PRIMARY KEY,
+        card_id           TEXT NOT NULL REFERENCES cards (id),
+        counterparty      TEXT NOT NULL,
+        category_id       TEXT NOT NULL REFERENCES categories (id),
+        amount            INTEGER NOT NULL CHECK (amount > 0),
+        installments      INTEGER NOT NULL,
+        first_installment INTEGER NOT NULL,
+        purchase_date     TEXT NOT NULL,
+        invoice           TEXT NOT NULL,
+        anticipated       TEXT,
+        note              TEXT,
+        created_at        TEXT NOT NULL,
+        updated_at        TEXT NOT NULL
+    );
+    CREATE INDEX ix_purchases_card ON purchases (card_id);
+    ALTER TABLE transactions ADD COLUMN purchase_id TEXT REFERENCES purchases (id);
+    ALTER TABLE transactions ADD COLUMN installment INTEGER;
+    CREATE UNIQUE INDEX ux_transactions_installment
+        ON transactions (purchase_id, installment) WHERE purchase_id IS NOT NULL;
+    """,
+    # v1.3.0: transferências entre contas (saque, depósito, Pix para a própria conta). Não são
+    # despesa nem receita: tiram de uma conta e põem na outra.
+    5: """
+    CREATE TABLE transfers (
+        id           TEXT PRIMARY KEY,
+        amount       INTEGER NOT NULL CHECK (amount > 0),
+        date         TEXT NOT NULL,
+        from_bank_id TEXT NOT NULL REFERENCES banks (id),
+        to_bank_id   TEXT NOT NULL REFERENCES banks (id),
+        note         TEXT,
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL,
+        CHECK (from_bank_id <> to_bank_id)
+    );
+    CREATE INDEX ix_transfers_date ON transfers (date);
+    CREATE INDEX ix_transfers_from ON transfers (from_bank_id);
+    CREATE INDEX ix_transfers_to ON transfers (to_bank_id);
+    """,
 }
 
 _BOOL_COLUMNS = {"is_primary", "daily_liquidity", "incentivized", "fixed_income_etf"}
@@ -192,38 +265,23 @@ def connect(path: Path, *, readonly: bool = False) -> Iterator[sqlite3.Connectio
       uma gravação confirmada sobrevive a queda de energia (o custo é pequeno, gravações
       aqui são poucas e pequenas).
     - ``foreign_keys=ON`` em toda conexão (no SQLite vem desligado).
+    - A abertura passa por ``app.core.sqlite``: no Windows, logo depois de o Lume ser fechado de
+      repente, ela é repetida por um instante.
     """
-    # Windows pode demorar a liberar a memória compartilhada de um processo encerrado.
-    # O SQLite anterior à correção 7c103a0b7d pode devolver SQLITE_IOERR_TRUNCATE
-    # durante essa janela. Tentar apenas a abertura, sem repetir operações do usuário.
-    deadline = time.monotonic() + 3.0
-    while True:
-        conn = None
-        try:
-            if readonly:
-                conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
-            else:
-                conn = sqlite3.connect(path, timeout=10, isolation_level=None)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA foreign_keys=ON")
-            if not readonly:
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.execute("PRAGMA synchronous=FULL")
-        except BaseException as exc:
-            if conn is not None:
-                conn.close()
-            if (
-                sys.platform != "win32"
-                or not isinstance(exc, sqlite3.OperationalError)
-                or getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_IOERR_TRUNCATE
-            ):
-                raise
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise
-            time.sleep(min(0.05, remaining))
-        else:
-            break
+
+    def setup(conn: sqlite3.Connection) -> None:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        if not readonly:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=FULL")
+
+    if readonly:
+        conn = sqlite.connect(
+            f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=10, setup=setup
+        )
+    else:
+        conn = sqlite.connect(path, timeout=10, isolation_level=None, setup=setup)
     try:
         yield conn
     finally:
@@ -303,9 +361,9 @@ def revision(conn: sqlite3.Connection) -> int:
 def read_settings(conn: sqlite3.Connection) -> dict[str, Any]:
     """As configurações gravadas sobre as de fábrica, conferidas uma a uma.
 
-    Um valor estragado (editado à mão, de uma versão futura) volta ao de fábrica sozinho. Antes,
-    um valor ruim fazia todas as outras voltarem ao padrão junto (idioma, tema, moeda...).
-    Chaves desconhecidas ficam no arquivo, intactas, e não aparecem.
+    Um valor estragado (editado à mão, de uma versão futura) volta ao de fábrica sozinho, sem
+    levar as outras junto (idioma, tema, moeda...). Chaves desconhecidas ficam no arquivo,
+    intactas, e não aparecem.
     """
     merged = models.VaultSettings().model_dump()
     for row in conn.execute("SELECT key, value FROM settings"):
@@ -314,7 +372,9 @@ def read_settings(conn: sqlite3.Connection) -> dict[str, Any]:
             continue
         try:
             checked = models.VaultSettings(**{**merged, key: json.loads(row["value"])})
-        except (ValueError, ValidationError):
+        except (ValueError, ValidationError, RecursionError):
+            # RecursionError: um JSON aninhado demais (arquivo editado à mão) impedia o cofre
+            # de abrir; volta ao de fábrica como qualquer valor estragado.
             continue
         merged[key] = getattr(checked, key)
     return models.VaultSettings(**merged).model_dump(by_alias=True)
@@ -434,6 +494,8 @@ def _upsert(conn: sqlite3.Connection, collection: str, rows: list[dict[str, Any]
     except sqlite3.IntegrityError as exc:
         if "is_primary" in str(exc):
             raise InvalidData("banks: mais de um banco principal") from exc
+        if "installment" in str(exc):
+            raise InvalidData("transactions: a mesma parcela aparece duas vezes") from exc
         raise InvalidData(f"{collection}: {exc}") from exc
 
 
@@ -471,6 +533,13 @@ _NAME_RULES: dict[str, _NameRule] = {
         lambda category: (category.kind, *models.category_key(category)),
         lambda category: category.name or category.name_key,
         "já existe uma categoria desse tipo com o nome {!r}",
+    ),
+    "cards": _NameRule(
+        "SELECT id, name FROM cards",
+        lambda row: models.text_key(row["name"]),
+        lambda card: models.text_key(card.name),
+        lambda card: card.name,
+        "já existe um cartão com o nome {!r}",
     ),
     "reports": _NameRule(
         "SELECT id, name FROM reports",
@@ -529,6 +598,27 @@ def _check_report_refs(conn: sqlite3.Connection, reports: list[models.Report]) -
             raise InvalidData(f"reports: filtro com {what} que não existe")
 
 
+def _check_deleted_refs(conn: sqlite3.Connection, changes: models.Changes) -> None:
+    """Banco ou categoria excluídos não podem continuar no filtro de um relatório salvo.
+
+    A tela ajusta os relatórios no mesmo lote da exclusão; esta conferência pega o relatório que
+    ficou de fora (salvo por outra janela, por exemplo), que apontaria para o que não existe e
+    passaria a não mostrar nada.
+    """
+    for table, field in (("banks", "bankIds"), ("categories", "categoryIds")):
+        ids = changes.deletes.get(table) or []  # type: ignore[call-overload]
+        if not ids:
+            continue
+        found = conn.execute(
+            "SELECT 1 FROM reports r, json_each(r.filters, ?) f"
+            " WHERE f.value IN (SELECT value FROM json_each(?)) LIMIT 1",
+            (f"$.{field}", json.dumps(ids)),
+        ).fetchone()
+        if found:
+            what = "banco excluído" if table == "banks" else "categoria excluída"
+            raise InvalidData(f"reports: filtro com {what}")
+
+
 def _check_limits(conn: sqlite3.Connection, changes: models.Changes) -> None:
     """Os tetos do backup também valem ao gravar: um cofre maior não poderia ser restaurado."""
     for collection, items in changes.upserts.items():
@@ -554,7 +644,9 @@ def _check_integrity(conn: sqlite3.Connection, changes: models.Changes | None = 
     if changes is None or _size(changes) > _TARGETED_LIMIT:
         _check_everything(conn)
         return
-    ids = {name: json.dumps(items) for name, items in changes.deletes.items() if items}
+    ids: dict[str, str] = {
+        name: json.dumps(items) for name, items in changes.deletes.items() if items
+    }
     ids.update(
         {
             f"up_{name}": json.dumps([str(item.get("id")) for item in items])
@@ -587,14 +679,78 @@ def _check_integrity(conn: sqlite3.Connection, changes: models.Changes | None = 
             "SELECT 1 FROM transactions WHERE bank_id IN (SELECT value FROM json_each(?1))"
             " UNION ALL"
             " SELECT 1 FROM investments WHERE bank_id IN (SELECT value FROM json_each(?1))"
+            " UNION ALL"
+            " SELECT 1 FROM transfers WHERE from_bank_id IN (SELECT value FROM json_each(?1))"
+            " OR to_bank_id IN (SELECT value FROM json_each(?1))"
             " LIMIT 1",
             "banks: banco excluído ainda tem lançamentos",
         ),
         (
+            "up_transfers",
+            "SELECT 1 FROM transfers r WHERE r.id IN (SELECT value FROM json_each(?))"
+            " AND (NOT EXISTS (SELECT 1 FROM banks b WHERE b.id = r.from_bank_id)"
+            " OR NOT EXISTS (SELECT 1 FROM banks b WHERE b.id = r.to_bank_id)) LIMIT 1",
+            "transfers: referência a um banco que não existe",
+        ),
+        (
+            "banks",
+            "SELECT 1 FROM cards WHERE bank_id IN (SELECT value FROM json_each(?)) LIMIT 1",
+            "banks: banco excluído ainda paga a fatura de um cartão",
+        ),
+        (
             "categories",
-            "SELECT 1 FROM transactions WHERE category_id IN (SELECT value FROM json_each(?))"
+            "SELECT 1 FROM transactions WHERE category_id IN (SELECT value FROM json_each(?1))"
+            " UNION ALL"
+            " SELECT 1 FROM purchases WHERE category_id IN (SELECT value FROM json_each(?1))"
             " LIMIT 1",
             "categories: categoria excluída ainda tem lançamentos",
+        ),
+        (
+            "cards",
+            "SELECT 1 FROM purchases WHERE card_id IN (SELECT value FROM json_each(?)) LIMIT 1",
+            "cards: cartão excluído ainda tem compras",
+        ),
+        (
+            "purchases",
+            "SELECT 1 FROM transactions WHERE purchase_id IN (SELECT value FROM json_each(?))"
+            " LIMIT 1",
+            "purchases: compra excluída ainda tem parcelas",
+        ),
+        (
+            "up_cards",
+            "SELECT 1 FROM cards k WHERE k.id IN (SELECT value FROM json_each(?))"
+            " AND NOT EXISTS (SELECT 1 FROM banks b WHERE b.id = k.bank_id) LIMIT 1",
+            "cards: referência a um banco que não existe",
+        ),
+        (
+            "up_purchases",
+            "SELECT 1 FROM purchases p WHERE p.id IN (SELECT value FROM json_each(?))"
+            " AND (NOT EXISTS (SELECT 1 FROM cards k WHERE k.id = p.card_id)"
+            " OR NOT EXISTS (SELECT 1 FROM categories c"
+            " WHERE c.id = p.category_id AND c.kind = 'expense')) LIMIT 1",
+            "purchases: referência a um cartão ou a uma categoria de despesa que não existe",
+        ),
+        (
+            "up_purchases",
+            "SELECT 1 FROM transactions t JOIN purchases p ON p.id = t.purchase_id"
+            " WHERE p.id IN (SELECT value FROM json_each(?))"
+            " AND (t.installment < p.first_installment OR t.installment > p.installments)"
+            " LIMIT 1",
+            "purchases: parcela fora da compra",
+        ),
+        (
+            "up_transactions",
+            "SELECT 1 FROM transactions t WHERE t.id IN (SELECT value FROM json_each(?))"
+            " AND t.purchase_id IS NOT NULL AND (t.kind <> 'expense' OR NOT EXISTS ("
+            "SELECT 1 FROM purchases p WHERE p.id = t.purchase_id"
+            " AND t.installment BETWEEN p.first_installment AND p.installments)) LIMIT 1",
+            "transactions: parcela fora da compra ou compra que não existe",
+        ),
+        (
+            "up_categories",
+            "SELECT 1 FROM purchases p JOIN categories c ON c.id = p.category_id"
+            " WHERE c.id IN (SELECT value FROM json_each(?)) AND c.kind <> 'expense' LIMIT 1",
+            "purchases: categoria de outro tipo",
         ),
         (
             "up_categories",
@@ -612,13 +768,24 @@ def _check_everything(conn: sqlite3.Connection) -> None:
     violations = conn.execute("PRAGMA foreign_key_check").fetchall()
     if violations:
         table = violations[0][0]
-        raise InvalidData(f"{table}: referência a um banco ou categoria que não existe")
+        raise InvalidData(f"{table}: referência a um registro que não existe")
     wrong_kind = conn.execute(
         "SELECT t.id FROM transactions t JOIN categories c ON c.id = t.category_id"
         " WHERE c.kind <> t.kind LIMIT 1"
     ).fetchone()
     if wrong_kind:
         raise InvalidData("transactions: categoria de outro tipo")
+    if conn.execute(
+        "SELECT 1 FROM purchases p JOIN categories c ON c.id = p.category_id"
+        " WHERE c.kind <> 'expense' LIMIT 1"
+    ).fetchone():
+        raise InvalidData("purchases: categoria de outro tipo")
+    if conn.execute(
+        "SELECT 1 FROM transactions t LEFT JOIN purchases p ON p.id = t.purchase_id"
+        " WHERE t.purchase_id IS NOT NULL AND (t.kind <> 'expense' OR p.id IS NULL"
+        " OR t.installment NOT BETWEEN p.first_installment AND p.installments) LIMIT 1"
+    ).fetchone():
+        raise InvalidData("transactions: parcela fora da compra ou compra que não existe")
 
 
 def _size(changes: models.Changes) -> int:
@@ -633,14 +800,48 @@ _FORM_RULES: tuple[tuple[str, Any], ...] = (
     ("banks", models.bank_rules),
     ("categories", models.category_rules),
     ("reports", models.report_rules),
+    ("reminders", models.reminder_rules),
+)
+
+#: Ordem das exclusões (quem aponta para alguém sai antes) e das gravações (o contrário).
+_DELETE_ORDER = (
+    "reminders",
+    "transfers",
+    "transactions",
+    "investments",
+    "purchases",
+    "cards",
+    "reports",
+    "categories",
+    "banks",
+)
+_UPSERT_ORDER = (
+    "banks",
+    "categories",
+    "cards",
+    "purchases",
+    "transactions",
+    "investments",
+    "reports",
+    "reminders",
+    "transfers",
 )
 
 
-def apply_changes(conn: sqlite3.Connection, changes: models.Changes) -> int:
+def apply_changes(
+    conn: sqlite3.Connection,
+    changes: models.Changes,
+    *,
+    before_commit: Callable[[], None] | None = None,
+) -> int:
     """Grava as diferenças numa transação só. Retorna a nova revisão.
 
     Se o navegador estava numa revisão antiga (outra aba gravou antes), nada é gravado
     e ``RevisionConflict`` diz a revisão atual, para o front recarregar.
+
+    ``before_commit`` roda depois de todas as conferências, ainda dentro da transação: a cópia
+    do cofre antes de uma troca. Outra conexão (a da cópia) ainda vê o cofre de antes, e um lote
+    recusado (conflito, dado inválido) não deixa cópia. Se ela falhar, nada é gravado.
     """
     validated = {name: _validate(name, items) for name, items in changes.upserts.items()}
     rules = () if changes.restore else _FORM_RULES
@@ -659,17 +860,20 @@ def apply_changes(conn: sqlite3.Connection, changes: models.Changes) -> int:
             if not changes.restore:
                 _check_names(conn, validated, changes)  # type: ignore[arg-type]
             # Exclusões primeiro (lançamentos antes de bancos e categorias), depois o resto.
-            for collection in ("transactions", "investments", "reports", "categories", "banks"):
+            for collection in _DELETE_ORDER:
                 ids = changes.deletes.get(collection) or []  # type: ignore[call-overload]
                 if ids:
                     conn.executemany(f"DELETE FROM {collection} WHERE id = ?", [(i,) for i in ids])  # noqa: S608
-            for collection in ("banks", "categories", "transactions", "investments", "reports"):
+            for collection in _UPSERT_ORDER:
                 items = validated.get(collection) or []  # type: ignore[call-overload]
                 _upsert(conn, collection, [_to_row(collection, item) for item in items])
             _check_limits(conn, changes)
             _check_integrity(conn, changes)
             if not changes.restore:
                 _check_report_refs(conn, validated.get("reports") or [])  # type: ignore[arg-type]
+                _check_deleted_refs(conn, changes)
+            if before_commit is not None:
+                before_commit()
             new_revision = current + 1
             set_meta(conn, "revision", str(new_revision))
             set_meta(conn, "updated_at", utcnow())
@@ -683,9 +887,9 @@ def replace_state(conn: sqlite3.Connection, state: models.DataState) -> int:
     """Troca todos os dados (usado ao criar o cofre com dados importados)."""
     with transaction(conn):
         conn.execute("PRAGMA defer_foreign_keys = ON")
-        for collection in ("transactions", "investments", "reports", "categories", "banks"):
+        for collection in _DELETE_ORDER:
             conn.execute(f"DELETE FROM {collection}")  # noqa: S608 - nomes fixos
-        for collection in ("banks", "categories", "transactions", "investments", "reports"):
+        for collection in _UPSERT_ORDER:
             items = getattr(state, collection)
             _upsert(conn, collection, [_to_row(collection, item) for item in items])
         _check_integrity(conn)
@@ -801,5 +1005,9 @@ def write_mail(conn: sqlite3.Connection, data: dict[str, Any]) -> None:
 
 
 def delete_mail(conn: sqlite3.Connection) -> None:
+    """Apaga o e-mail de envio e, na mesma transação, desliga a cópia por e-mail: numa segunda
+    gravação que não chegasse (ou com a remoção vinda de outra janela), a opção ficaria ligada no
+    cofre e voltaria sozinha ao configurar o e-mail de novo."""
     with transaction(conn):
         conn.execute("DELETE FROM mail_settings")
+        write_settings(conn, models.SettingsPatch(email_copies=False), in_transaction=True)

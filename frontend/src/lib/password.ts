@@ -2,9 +2,15 @@
 
 export type PasswordProblem = 'short' | 'long' | 'spaces'
 
+/** Caracteres como o servidor conta (pontos de código): um emoji é 1, não 2. */
+export function passwordLength(password: string): number {
+  return [...password].length
+}
+
 export function passwordProblem(password: string): PasswordProblem | null {
-  if (password.length < 8) return 'short'
-  if (password.length > 200) return 'long'
+  const length = passwordLength(password)
+  if (length < 8) return 'short'
+  if (length > 200) return 'long'
   if (password !== password.trim()) return 'spaces'
   return null
 }
@@ -15,14 +21,50 @@ export function passwordStrength(password: string): 0 | 1 | 2 | 3 {
   const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(password)).length
   const unique = new Set(password.toLowerCase()).size
   if (unique < 4) return 0
-  let score = password.length >= 16 ? 2 : password.length >= 12 ? 1 : 0
+  const length = passwordLength(password)
+  let score = length >= 16 ? 2 : length >= 12 ? 1 : 0
   if (kinds >= 3) score += 1
-  if (password.includes(' ') && password.length >= 14) score += 1
+  if (password.includes(' ') && length >= 14) score += 1
   return Math.max(1, Math.min(3, score)) as 1 | 2 | 3
 }
 
+/**
+ * Invisíveis que saem do e-mail: os de controle e de formato (U+200B, U+202E…) e outros que não
+ * aparecem na tela (preenchimentos do hangul, U+034F, seletores de variação, o braille vazio). Com
+ * eles, o cofre era criado com um e-mail que ninguém consegue digitar. A mesma lista de
+ * `registry._INVISIBLE` no servidor (um teste confere).
+ */
+const INVISIBLE = /[\p{Cc}\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]/gu
+
+/** O e-mail como o servidor grava (`registry._visible`): sem invisíveis, sem espaço nas pontas e em NFC. */
+export function cleanEmail(email: string): string {
+  return email.replace(INVISIBLE, '').trim().normalize('NFC')
+}
+
+/**
+ * Mesma regra do servidor (`registry.validate_email`): sem ponto no começo, no fim ou dois seguidos.
+ * Os limites contam caracteres, como o Python (com a flag `u`; sem ela, um emoji contava dois).
+ */
 export function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) && email.trim().length <= 254
+  const clean = cleanEmail(email)
+  return /^(?!\.)[^\s@]{1,64}(?<!\.)@(?!\.)[^\s@]+\.[^\s@.]{2,}$/u.test(clean) && !clean.includes('..') && Array.from(clean).length <= 254
+}
+
+/** Base32 de Crockford, como `crypto._CROCKFORD` no servidor: sem I, L, O e U. */
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+/**
+ * O código de recuperação como o servidor confere (`crypto.is_recovery_code`): letras e números,
+ * sem diferenciar maiúsculas, com O lido como 0 e I/L como 1, 20 do alfabeto. Antes, a tela deixava
+ * passar letras que o servidor nunca aceita (como U), e a tentativa contava na espera.
+ */
+export function isRecoveryCode(code: string): boolean {
+  const clean = Array.from(code.toUpperCase())
+    .filter((ch) => /[\p{L}\p{N}]/u.test(ch))
+    .join('')
+    .replace(/O/g, '0')
+    .replace(/[IL]/g, '1')
+  return Array.from(clean).length === 20 && Array.from(clean).every((ch) => CROCKFORD.includes(ch))
 }
 
 const COMMON_DOMAINS = [
@@ -56,7 +98,7 @@ function distance(a: string, b: string): number {
   return d[a.length][b.length]
 }
 
-/** "gui@gmial.com" → "gui@gmail.com". Só para domínios muito usados e erros pequenos. */
+/** "ana@gmial.com" → "ana@gmail.com". Só para domínios muito usados e erros pequenos. */
 export function suggestEmail(email: string): string | null {
   const clean = email.trim()
   const at = clean.lastIndexOf('@')

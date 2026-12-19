@@ -27,3 +27,15 @@ export function gateError(err: unknown, t: T): string {
       return err.status === 0 ? t('gate.offlineTitle') : t('gate.errors.generic')
   }
 }
+
+/**
+ * Senha recusada pelo servidor (weak-password-short | -long | -spaces): a mesma mensagem que a
+ * tela daria. Normalmente a tela já pega antes; o servidor confere de novo (ex.: emojis contam
+ * como um caractere lá e aqui, mas uma versão antiga da tela podia contar diferente).
+ */
+export function passwordServerError(err: unknown, t: T): string | null {
+  if (!(err instanceof ApiError) || !err.code.startsWith('weak-password')) return null
+  if (err.code.endsWith('-long')) return t('create.errors.passwordLong')
+  if (err.code.endsWith('-spaces')) return t('create.errors.passwordSpaces')
+  return t('create.errors.passwordShort')
+}

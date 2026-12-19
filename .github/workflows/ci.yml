@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# Executores compartilhados: o mesmo trabalho às vezes leva várias vezes mais (outras máquinas no
+# mesmo servidor, antivírus no Windows). Multiplica os limites de tempo dos testes de volume
+# (backend/tests/desempenho.py).
+env:
+  FOLGA_DE_TEMPO_DOS_TESTES: "3"
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -70,6 +76,57 @@ jobs:
         with:
           name: frontend-dist
           path: frontend/dist
+          retention-days: 7
+
+  # Os scripts de configuração e de backup de verdade, do zero, em cada sistema (modo rápido: os
+  # testes já rodam nos outros jobs). No Linux e no macOS, o Node.js do runner é antigo de propósito: o
+  # script instala o LTS (nodejs.org com SHA-256 no Linux, Homebrew no macOS).
+  setup:
+    name: Configuração (${{ matrix.os }})
+    timeout-minutes: 30
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            shell: bash
+            configure: bash configurar-linux.sh --sim --rapida
+            diagnose: bash configurar-linux.sh --diagnostico
+            backup: bash backup-linux.sh --sim --destino "$RUNNER_TEMP/pendrive"
+          - os: macos-latest
+            shell: bash
+            configure: bash configurar-macos.command --sim --rapida
+            diagnose: bash scripts/configurar-macos.sh --diagnostico
+            backup: bash backup-macos.command --sim --destino "$RUNNER_TEMP/pendrive"
+          - os: windows-latest
+            shell: cmd
+            configure: configurar-windows.bat -Sim -Modo rapida
+            diagnose: configurar-windows.bat -Diagnostico
+            backup: backup-windows.bat -Sim -Destino "%RUNNER_TEMP%\pendrive"
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # O runner do Windows nem sempre tem o winget: o Node.js vem daqui.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'Windows'
+        with:
+          node-version: lts/*
+      - name: Configurar
+        run: ${{ matrix.configure }}
+      - name: Diagnóstico
+        run: ${{ matrix.diagnose }}
+      - name: Backup (com pacote)
+        run: ${{ matrix.backup }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: setup-logs-${{ matrix.os }}
+          path: scripts/logs
           retention-days: 7
 
   e2e:

@@ -41,17 +41,22 @@ function code(fn: () => unknown): string {
 }
 
 describe('cadastros iniciais', () => {
-  test('18 bancos com código COMPE e 24 categorias, nenhum principal', () => {
+  test('18 bancos com código COMPE, a Carteira e 24 categorias, nenhum principal', () => {
     const { s } = seed()
-    assert.equal(s.banks.length, 18)
+    assert.equal(s.banks.length, 19)
     assert.equal(BANK_CATALOG.length, 18)
-    assert.ok(s.banks.every((b) => /^\d{3}$/.test(b.code!)))
-    assert.equal(new Set(s.banks.map((b) => b.code)).size, 18)
+    const [wallet, ...banks] = [...s.banks].reverse()
+    assert.ok(banks.every((b) => /^\d{3}$/.test(b.code!)))
+    assert.equal(new Set(banks.map((b) => b.code)).size, 18)
+    // A carteira: dinheiro em espécie, sem código, com o nome no idioma do cofre
+    assert.deepEqual([wallet.name, wallet.kind, wallet.code], ['Carteira', 'cash', undefined])
+    assert.equal(createSeedData(undefined, 'en').banks.at(-1)!.name, 'Wallet')
+    assert.equal(createSeedData(undefined, 'es').banks.at(-1)!.name, 'Billetera')
     assert.equal(s.categories.filter((c) => c.kind === 'expense').length, 16)
     assert.equal(s.categories.filter((c) => c.kind === 'income').length, 8)
     assert.equal(CATEGORY_CATALOG.length, 24)
     assert.equal(primaryBank(s), undefined)
-    assert.equal(new Set(s.banks.map((b) => b.id)).size, 18)
+    assert.equal(new Set(s.banks.map((b) => b.id)).size, 19)
   })
 })
 
@@ -60,9 +65,9 @@ describe('bancos', () => {
     const { s, bank } = seed()
     let state = setPrimaryBank(s, bank('Itaú'))
     assert.equal(primaryBank(state)!.name, 'Itaú')
-    ;[state] = saveBank(state, { name: 'Carteira', kind: 'cash', color: '#30D158', initialBalance: 5000, isPrimary: true })
+    ;[state] = saveBank(state, { name: 'Cofrinho', kind: 'cash', color: '#30D158', initialBalance: 5000, isPrimary: true })
     assert.equal(state.banks.filter((b) => b.isPrimary).length, 1)
-    assert.equal(primaryBank(state)!.name, 'Carteira')
+    assert.equal(primaryBank(state)!.name, 'Cofrinho')
     state = setPrimaryBank(state, null)
     assert.equal(primaryBank(state), undefined)
   })
@@ -96,13 +101,13 @@ describe('bancos', () => {
     assert.equal(code(() => deleteBank(state, bank('Itaú'), bank('Itaú'))), 'reassign-invalid')
     assert.equal(code(() => deleteBank(state, bank('Itaú'), 'nao-existe')), 'reassign-invalid')
     const next = deleteBank(state, bank('Itaú'), bank('Nubank'))
-    assert.equal(next.banks.length, 17)
+    assert.equal(next.banks.length, 18)
     assert.ok(next.transactions.every((t) => t.bankId === bank('Nubank')))
     assert.ok(next.investments.every((i) => i.bankId === bank('Nubank')))
     // O relatório que filtrava o banco excluído passa a filtrar o destino, para onde foram os lançamentos.
     assert.deepEqual(next.reports[0].filters.bankIds, [bank('Nubank')])
     // sem uso: exclui direto
-    assert.equal(deleteBank(s, bank('Safra')).banks.length, 17)
+    assert.equal(deleteBank(s, bank('Safra')).banks.length, 18)
     assert.equal(code(() => deleteBank(s, 'x')), 'not-found')
   })
 })

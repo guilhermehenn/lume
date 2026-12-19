@@ -18,7 +18,7 @@ from app.domain.money import MoneyError, format_brl, parse_brl, split_installmen
         ("0,01", 1),
         (",99", 99),
         ("-25,00", -2500),
-        ("R$ 7,00", 700),
+        ("R$\xa07,00", 700),
     ],
 )
 def test_to_cents_aceita_formato_brasileiro(text, cents):

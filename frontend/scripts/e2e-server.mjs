@@ -27,7 +27,7 @@ const child = spawn(command, args, {
   cwd: backend,
   stdio: 'inherit',
   shell: process.platform === 'win32',
-  env: { ...process.env, APP_DATA_DIR: dataDir, APP_OPEN_BROWSER: 'false', APP_LOG_LEVEL: 'WARNING', APP_BACKUP_EXTRA_DIR: '' },
+  env: { ...process.env, LUME_DATA_DIR: dataDir, LUME_OPEN_BROWSER: 'false', LUME_LOG_LEVEL: 'WARNING', LUME_BACKUP_EXTRA_DIR: '' },
 })
 
 let cleaned = false

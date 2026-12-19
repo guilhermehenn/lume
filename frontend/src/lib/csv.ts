@@ -16,7 +16,7 @@ function escapeCell(value: CsvCell, separator: string): string {
 
 /** CSV com BOM (acentos certos no Excel). Separador ";" para pt/es e "," para inglês. */
 export function toCsv(rows: CsvCell[][], separator = ';'): string {
-  return '﻿' + rows.map((row) => row.map((cell) => escapeCell(cell, separator)).join(separator)).join('\r\n') + '\r\n'
+  return '\uFEFF' + rows.map((row) => row.map((cell) => escapeCell(cell, separator)).join(separator)).join('\r\n') + '\r\n'
 }
 
 /** Quantidade (cotas, ações, frações de cripto) com até 8 casas, sem notação científica: 0,00000001 e não 1e-8. */

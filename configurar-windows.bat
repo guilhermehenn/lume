@@ -1,15 +1,12 @@
 @echo off
 setlocal
-title Configurar ambiente - Windows
+title Lume - configurar o ambiente
 cd /d "%~dp0"
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup\setup-windows.ps1" %*
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\configurar-windows.ps1" %*
 set "EXITCODE=%ERRORLEVEL%"
-echo.
-if "%EXITCODE%"=="0" (
-  echo Configuracao concluida. Para abrir o app, use o iniciar-windows.bat
-) else (
-  echo A configuracao terminou com erro. Veja o log na pasta setup\logs
-)
-echo.
-pause
+rem Mantem a janela aberta para dar tempo de ler o resumo (menos com -Sim e na automacao, com CI
+rem definido).
+echo %* | findstr /i /c:"-sim" >nul && goto fim
+if not defined CI pause
+:fim
 exit /b %EXITCODE%

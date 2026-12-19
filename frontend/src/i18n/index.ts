@@ -1,7 +1,7 @@
 // Tradução e formatação (datas, moeda, números) no idioma escolhido em Configurações.
 
 import { useMemo } from 'react'
-import { formatDate, formatDateTime, formatMonth, formatMonthShort, formatRelativeTime, type ISODate, type MonthKey } from '../lib/dates'
+import { formatDate, formatDateTime, formatMonth, formatMonthShort, formatRelativeTime, type DateStyle, type ISODate, type MonthKey } from '../lib/dates'
 import { formatMoney, formatNumber, formatPercent, type Currency, type MoneyFormatOptions } from '../lib/money'
 import { useSettings } from '../data/store'
 import type { Category, Language } from '../data/types'
@@ -65,7 +65,7 @@ export interface I18n {
   money: (cents: number, options?: MoneyFormatOptions) => string
   number: (value: number, maxFractionDigits?: number) => string
   percent: (value: number, options?: { sign?: boolean; digits?: number }) => string
-  date: (date: ISODate, style?: 'short' | 'medium' | 'long') => string
+  date: (date: ISODate, style?: DateStyle) => string
   /** Data e hora de um instante ISO completo, no fuso deste computador. */
   dateTime: (isoDateTime: string) => string
   month: (month: MonthKey, style?: 'long' | 'short') => string

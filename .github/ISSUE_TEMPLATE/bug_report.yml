@@ -39,7 +39,7 @@ body:
     attributes:
       label: Versão do Lume
       description: Em Configurações → Sobre.
-      placeholder: "1.0.0"
+      placeholder: "1.5.14"
     validations:
       required: true
   - type: dropdown
@@ -51,6 +51,7 @@ body:
         - Windows 10
         - macOS (Apple Silicon)
         - macOS (Intel)
+        - Linux
         - Outro
     validations:
       required: true

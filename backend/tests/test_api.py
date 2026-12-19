@@ -1,12 +1,8 @@
 import pytest
+from fastapi.testclient import TestClient
 
-pytest.importorskip("fastapi")
-pytest.importorskip("httpx")
-
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app.core.config import SERVICE_ID  # noqa: E402
-from app.main import create_app  # noqa: E402
+from app.core.config import SERVICE_ID
+from app.main import create_app
 
 LOCAL = "http://127.0.0.1:8765"
 

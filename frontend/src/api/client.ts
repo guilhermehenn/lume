@@ -163,7 +163,7 @@ export function usePolling<T>(path: string, intervalMs: number): RemoteState<T> 
       try {
         const result = await apiGet<T>(`${path}${force ? '?refresh=true' : ''}`, ac.signal)
         if (ac.signal.aborted) return
-        remembered.set(path, { data: result, at: Date.now() })
+        remembered.set(path, { data: result, at: performance.now() })
         setData(result)
         setError(false)
       } catch (err) {
@@ -180,7 +180,7 @@ export function usePolling<T>(path: string, intervalMs: number): RemoteState<T> 
   )
 
   useEffect(() => {
-    const due = () => Date.now() - (remembered.get(path)?.at ?? 0) >= revalidateMs
+    const due = () => !remembered.has(path) || performance.now() - remembered.get(path)!.at >= revalidateMs
     if (due()) void load(false)
     let timer: number | undefined
     const schedule = () => {

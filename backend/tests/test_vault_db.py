@@ -1,4 +1,4 @@
-"""Banco do cofre (revisão de DBA): formato, criação atômica, migração, integridade,
+"""Banco do cofre: formato, criação atômica, migração, integridade,
 concorrência, queda no meio da gravação, disco cheio, texto estranho, desempenho e o
 código de recuperação."""
 
@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+from desempenho import limite
 from test_vaults import PASSWORD, bank, category, new_vault, new_vault_with_code, state, tx
 
 from app.vaults import crypto, models, registry, service, store
@@ -286,20 +287,12 @@ def test_processo_morto_no_meio_das_gravacoes_nao_corrompe(isolated_settings):
     finally:
         proc.kill()  # sem aviso, como queda de energia do processo
         proc.wait(10)
-    try:
-        with store.connect(path) as conn:
-            assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-            rev = store.revision(conn)
-            crashed = conn.execute(
-                "SELECT COUNT(*) FROM transactions WHERE id LIKE 'crash%'"
-            ).fetchone()[0]
-    except sqlite3.Error as exc:
-        exc.add_note(
-            f"SQLite={sqlite3.sqlite_version}; "
-            f"codigo={getattr(exc, 'sqlite_errorcode', 'desconhecido')}; "
-            f"nome={getattr(exc, 'sqlite_errorname', 'desconhecido')}"
-        )
-        raise
+    with store.connect(path) as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        rev = store.revision(conn)
+        crashed = conn.execute(
+            "SELECT COUNT(*) FROM transactions WHERE id LIKE 'crash%'"
+        ).fetchone()[0]
     # Cada gravação confirmada aumentou a revisão em 1 e trouxe exatamente 1 lançamento.
     assert crashed == rev - 1
     assert rev >= 15
@@ -339,8 +332,8 @@ def test_nomes_com_unicode_invisiveis_e_sql(isolated_settings):
     session = new_vault("Robert'); DROP TABLE banks;--")
     assert registry.summary(_path(session)).name == "Robert'); DROP TABLE banks;--"
     created, _ = service.create(
-        name="Família \U0001f468‍\U0001f469‍\U0001f467",
-        first_name="José‮",  # "é" decomposto + caractere que inverte o texto
+        name="Família \U0001f468\u200d\U0001f469\u200d\U0001f467",
+        first_name="José\u202e",  # "é" decomposto + caractere que inverte o texto
         last_name="  da   Silva\u0000 ",
         email="  JOSE@Example.COM ",
         password=PASSWORD,
@@ -348,7 +341,7 @@ def test_nomes_com_unicode_invisiveis_e_sql(isolated_settings):
         settings=None,
     )
     info = registry.summary(_path(created))
-    assert info.name == "Família \U0001f468‍\U0001f469‍\U0001f467"
+    assert info.name == "Família \U0001f468\u200d\U0001f469\u200d\U0001f467"
     assert info.owner_first_name == "José"
     assert info.owner_last_name == "da Silva"
     service.logout(created.token)
@@ -417,25 +410,25 @@ def test_codigo_de_recuperacao_troca_a_senha_sem_perder_nada(isolated_settings):
     )
     vault_id = session.vault_id
 
-    for email, attempt in (("gui@example.com", "AAAAA-AAAAA-AAAAA-AAAAA"), ("x@y.co", code)):
+    for email, attempt in (("maria@example.com", "AAAAA-AAAAA-AAAAA-AAAAA"), ("x@y.co", code)):
         with pytest.raises(service.ServiceError) as err:
             service.recover(vault_id, email, attempt, "nova senha 123")
         assert err.value.code == "bad-recovery"
     LOGIN_THROTTLE.success(vault_id)
 
     typed = code.lower().replace("-", " ").replace("0", "o")  # do jeito que alguém digita
-    new_session, new_code = service.recover(vault_id, "gui@example.com", typed, "nova senha 123")
+    new_session, new_code = service.recover(vault_id, "maria@example.com", typed, "nova senha 123")
     assert new_code != code
     assert service.account(new_session)["recovery"]["confirmed"] is False
     assert SESSIONS_count(vault_id) == 1  # as outras sessões foram encerradas
     with pytest.raises(service.ServiceError):
-        service.login(vault_id, "gui@example.com", PASSWORD)
+        service.login(vault_id, "maria@example.com", PASSWORD)
     LOGIN_THROTTLE.success(vault_id)
-    service.login(vault_id, "gui@example.com", "nova senha 123")
+    service.login(vault_id, "maria@example.com", "nova senha 123")
     config, _to = service._mail_config(new_session)
     assert config.password == "app-pass"  # mesma chave de dados
     with pytest.raises(service.ServiceError):
-        service.recover(vault_id, "gui@example.com", code, "outra senha 456")  # código usado
+        service.recover(vault_id, "maria@example.com", code, "outra senha 456")  # código usado
     folder = isolated_settings / "backups" / "cofres" / vault_id
     assert list(folder.glob("*before-recovery*"))
 
@@ -454,17 +447,17 @@ def test_gerar_codigo_novo_pede_senha_e_invalida_o_antigo(isolated_settings):
     new = service.new_recovery_code(session, PASSWORD)
     assert new != old
     with pytest.raises(service.ServiceError):
-        service.recover(session.vault_id, "gui@example.com", old, "nova senha 123")
-    service.recover(session.vault_id, "gui@example.com", new, "nova senha 123")
+        service.recover(session.vault_id, "maria@example.com", old, "nova senha 123")
+    service.recover(session.vault_id, "maria@example.com", new, "nova senha 123")
 
 
 def test_redefinir_pelo_terminal_apaga_o_codigo_antigo(isolated_settings):
     session, code = new_vault_with_code()
     service.reset_password_offline(session.vault_id, "terminal 12345")
     with pytest.raises(service.ServiceError) as err:
-        service.recover(session.vault_id, "gui@example.com", code, "nova senha 123")
+        service.recover(session.vault_id, "maria@example.com", code, "nova senha 123")
     assert err.value.code == "bad-recovery"
-    fresh = service.login(session.vault_id, "gui@example.com", "terminal 12345")
+    fresh = service.login(session.vault_id, "maria@example.com", "terminal 12345")
     assert service.account(fresh)["recovery"]["createdAt"] is None
 
 
@@ -497,10 +490,10 @@ def test_desempenho_com_muitos_dados_e_muitos_cofres(isolated_settings):
         f" · gravar 1: {saved_in * 1000:.0f}ms · listar 26 cofres: {listed_in * 1000:.0f}ms"
     )
     # Limites folgados (máquinas lentas, antivírus); o normal é bem menos.
-    assert created_in < 15
-    assert loaded_in < 5
-    assert saved_in < 2
-    assert listed_in < 5
+    assert created_in < limite(15)
+    assert loaded_in < limite(5)
+    assert saved_in < limite(2)
+    assert listed_in < limite(5)
 
 
 def test_dois_pedidos_iguais_ao_mesmo_tempo_criam_um_cofre_so(isolated_settings):

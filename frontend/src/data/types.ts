@@ -51,6 +51,67 @@ export interface Transaction {
   counterparty: string
   paymentMethod?: PaymentMethod
   note?: string
+  /** Parcela de uma compra no cartão: a compra (`CardPurchase`) e o número da parcela. */
+  purchaseId?: ID
+  installment?: number
+  createdAt: string
+  updatedAt: string
+}
+
+/** Cartão de crédito: quem paga a fatura e os dias de fechamento e de vencimento. */
+export interface Card {
+  id: ID
+  name: string
+  /** Banco (conta) de onde sai o pagamento da fatura. */
+  bankId: ID
+  /** Dia do fechamento: compras desse dia em diante entram na fatura seguinte. */
+  closingDay: number
+  /** Dia do vencimento da fatura. */
+  dueDay: number
+  /** Limite em centavos. Opcional. */
+  creditLimit?: number
+  color: string
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Compra no cartão, à vista ou parcelada. Cada parcela é um lançamento de despesa no crédito, na
+ * data de vencimento da fatura, com `purchaseId` e `installment` (regras em cards.ts).
+ */
+export interface CardPurchase {
+  id: ID
+  cardId: ID
+  counterparty: string
+  categoryId: ID
+  /** Valor total em centavos. */
+  amount: number
+  installments: number
+  /** Primeira parcela lançada no Lume: as anteriores já estavam pagas antes. */
+  firstInstallment: number
+  purchaseDate: ISODate
+  /** Fatura da parcela 1 (mês do vencimento, AAAA-MM). */
+  invoice: string
+  /** Parcelas antecipadas: as que cairiam depois deste mês entram na fatura dele. */
+  anticipated?: string
+  note?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Dinheiro que muda de conta: saque (banco → carteira), depósito (carteira → banco) ou
+ * transferência entre contas (Pix para a própria conta). Não é despesa nem receita: tira de uma
+ * conta e põe na outra (regras em transfers.ts).
+ */
+export interface Transfer {
+  id: ID
+  /** Valor em centavos, sempre positivo. */
+  amount: number
+  date: ISODate
+  fromBankId: ID
+  toBankId: ID
+  note?: string
   createdAt: string
   updatedAt: string
 }
@@ -140,6 +201,42 @@ export interface SavedReport {
   createdAt: string
 }
 
+/** Uma vez só, todo mês ou em parcelas. */
+export type ReminderRepeat = 'once' | 'monthly' | 'installments'
+export const REMINDER_REPEATS: ReminderRepeat[] = ['once', 'monthly', 'installments']
+
+/**
+ * Conta a pagar (expense) ou a receber (income) que ainda não aconteceu: o boleto do mês, a
+ * parcela do celular, o dinheiro emprestado ao amigo. Não aponta para banco nem categoria; vira
+ * lançamento quando é paga (regras em reminders.ts).
+ */
+export interface Reminder {
+  id: ID
+  kind: Kind
+  /** O que é ("Conta de luz", "Celular em 10x"). */
+  title: string
+  /** Quem paga ou recebe. Sem ele, o lançamento usa o título. */
+  counterparty?: string
+  /** Valor de cada vez (ou de cada parcela), em centavos. Sem ele: muda a cada mês, a definir. */
+  amount?: number
+  /** Conta única paga por partes: quanto já foi. */
+  paidAmount?: number
+  repeat: ReminderRepeat
+  /** Próximo vencimento. Opcional só na conta única ("me paga quando puder"). */
+  dueDate?: ISODate
+  /** Dia do mês combinado: o 31 continua 31 depois de um fevereiro. */
+  dueDay?: number
+  /** Total de parcelas (só nas parceladas). */
+  installments?: number
+  /** Parcelas já pagas (só nas parceladas). */
+  paid?: number
+  note?: string
+  /** Concluído: pago, recebido ou encerrado. */
+  doneAt?: string
+  createdAt: string
+  updatedAt: string
+}
+
 export interface DataState {
   version: 1
   banks: Bank[]
@@ -147,6 +244,10 @@ export interface DataState {
   transactions: Transaction[]
   investments: Investment[]
   reports: SavedReport[]
+  reminders: Reminder[]
+  cards: Card[]
+  purchases: CardPurchase[]
+  transfers: Transfer[]
 }
 
 export type Language = 'pt' | 'en' | 'es'

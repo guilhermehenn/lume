@@ -1,0 +1,169 @@
+<!doctype html>
+<!-- Fonte do mapa da stack (img/stack.png). Para atualizar: edite este arquivo, abra no navegador
+     (1600 px de largura) e salve uma captura da página inteira, com 1600 px de largura, como stack.png. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Inter; font-weight: 400; src: url("../../frontend/public/fonts/Inter-Regular.woff") format("woff"); }
+@font-face { font-family: Inter; font-weight: 500; src: url("../../frontend/public/fonts/Inter-Medium.woff") format("woff"); }
+@font-face { font-family: Inter; font-weight: 600; src: url("../../frontend/public/fonts/Inter-SemiBold.woff") format("woff"); }
+@font-face { font-family: Inter; font-weight: 700; src: url("../../frontend/public/fonts/Inter-Bold.woff") format("woff"); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { width: 1600px; background: #161618; color: #f4f4f5; font-family: Inter, sans-serif; padding: 56px 60px 40px; -webkit-font-smoothing: antialiased; }
+.kicker { color: #8e8e93; font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+h1 { font-size: 48px; font-weight: 700; letter-spacing: -.03em; margin-top: 10px; }
+.sub { color: #aeaeb2; font-size: 19px; margin-top: 8px; }
+.top { display: flex; justify-content: space-between; align-items: flex-end; }
+.pills { display: flex; gap: 10px; }
+.pill { border: 1px solid #36363b; background: #1f1f22; border-radius: 999px; padding: 10px 18px; font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 9px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; }
+.grid { display: grid; grid-template-columns: 1fr 420px; gap: 26px; margin-top: 34px; }
+.card { background: #1f1f22; border: 1px solid #29292d; border-radius: 16px; padding: 24px 26px; }
+.flow { display: flex; align-items: center; justify-content: space-between; padding: 18px 26px; }
+.step { display: flex; gap: 13px; align-items: center; }
+.icon { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-size: 18px; font-weight: 700; color: #fff; flex-shrink: 0; }
+.step b { display: block; font-size: 16px; font-weight: 600; }
+.step span { color: #aeaeb2; font-size: 13.5px; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.arrow { color: #636366; font-size: 20px; }
+.layer-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; }
+.layer-title { display: flex; gap: 14px; align-items: center; }
+.layer-title b { font-size: 22px; font-weight: 600; display: block; }
+.layer-title span { color: #aeaeb2; font-size: 15px; }
+.tag { color: #8e8e93; font-size: 12px; font-weight: 600; letter-spacing: .12em; }
+.row { display: grid; grid-template-columns: 170px 1fr; align-items: center; margin-top: 10px; }
+.row > span { color: #8e8e93; font-size: 14.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { background: #29292d; border-radius: 9px; padding: 7px 12px; font-size: 14.5px; font-weight: 500; }
+.chip.blue { background: #0a84ff26; color: #64d2ff; }
+.chip.purple { background: #bf5af226; color: #da8fff; }
+.chip.green { background: #30d15826; color: #63e6a0; }
+.connector { text-align: center; margin: 8px 0; }
+.connector span { display: inline-block; border: 1px solid #3a3a3c; border-radius: 999px; padding: 7px 16px; font-size: 13.5px; color: #c7c7cc; background: #161618; }
+.boxes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.box { background: #29292d; border-radius: 14px; padding: 14px 15px; }
+.box code { color: #da8fff; font-size: 13px; }
+.box b { display: block; font-size: 16px; font-weight: 600; margin-top: 4px; }
+.box span { display: block; color: #aeaeb2; font-size: 13px; margin-top: 3px; line-height: 1.35; }
+.data { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.data .box { padding: 16px 18px; }
+.list { margin-top: 8px; display: grid; gap: 6px; }
+.list div { font-size: 14px; color: #e5e5ea; display: flex; gap: 8px; }
+.list div::before { content: "✓"; color: #ffd60a; font-weight: 700; }
+.kv { display: grid; grid-template-columns: 76px 1fr; gap: 4px 10px; margin-top: 8px; font-size: 13px; color: #aeaeb2; }
+.side h3 { font-size: 20px; font-weight: 600; }
+.side .lead { color: #aeaeb2; font-size: 14px; margin-top: 2px; }
+.side .label { color: #8e8e93; font-size: 13px; margin: 14px 0 7px; }
+.rules { display: grid; gap: 12px; margin-top: 14px; }
+.rules div b { display: block; font-size: 15px; font-weight: 600; }
+.rules div span { color: #8e8e93; font-size: 13px; }
+.rules div { padding-left: 18px; position: relative; }
+.rules div::before { content: ""; position: absolute; left: 0; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: #ffd60a; }
+.future { border-style: dashed; border-color: #48484a; background: transparent; }
+.future .box { background: #1f1f22; }
+.foot { display: flex; justify-content: space-between; margin-top: 30px; padding-top: 16px; border-top: 1px solid #29292d; color: #8e8e93; font-size: 14px; }
+.foot b { color: #f5f5f7; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <div class="kicker">Mapa da stack</div>
+      <h1>Stack do Lume</h1>
+      <div class="sub">Interface no navegador; servidor e dados no seu computador.</div>
+    </div>
+    <div class="pills">
+      <div class="pill"><span class="dot" style="background:#0a84ff"></span>Windows 10/11</div>
+      <div class="pill"><span class="dot" style="background:#f5f5f7"></span>macOS 12+</div>
+      <div class="pill"><span class="dot" style="background:#30d158"></span>Funciona sem internet</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card flow">
+        <div class="step"><div class="icon" style="background:#30d158">▶</div><div><b>Clique duplo</b><span class="mono">iniciar-windows.bat · iniciar-macos.command</span></div></div>
+        <div class="arrow">›</div>
+        <div class="step"><div class="icon" style="background:#bf5af2">→</div><div><b>uv sobe o servidor</b><span>Python 3.13 · porta livre a partir da 8765</span></div></div>
+        <div class="arrow">›</div>
+        <div class="step"><div class="icon" style="background:#0a84ff">▢</div><div><b>Abre o navegador</b><span>Edge · Chrome · Safari</span></div></div>
+      </div>
+      <div class="connector"><span>↓</span></div>
+
+      <div class="card">
+        <div class="layer-head">
+          <div class="layer-title"><div class="icon" style="background:#0a84ff">▢</div><div><b>Interface</b><span>Roda no navegador · tema escuro e claro · pt, en, es</span></div></div>
+          <div class="tag">CAMADA 1</div>
+        </div>
+        <div class="row"><span>Base</span><div class="chips"><span class="chip blue">React 19</span><span class="chip blue">TypeScript strict</span><span class="chip">Vite 8</span></div></div>
+        <div class="row"><span>Visual</span><div class="chips"><span class="chip blue">Tailwind CSS 4</span><span class="chip">Headless UI</span><span class="chip">react-icons</span><span class="chip">Fonte Inter embutida</span><span class="chip">Gráficos em SVG próprios</span></div></div>
+        <div class="row"><span>Dados e regras</span><div class="chips"><span class="chip">Cofre em memória</span><span class="chip">Funções puras</span><span class="chip">Gravação por diferenças</span><span class="chip">Zod</span></div></div>
+        <div class="row"><span>Arquivos e formato</span><div class="chips"><span class="chip">XLSX com JSZip</span><span class="chip">CSV protegido</span><span class="chip">Intl · R$, US$, €</span></div></div>
+      </div>
+      <div class="connector"><span class="mono">HTTP · JSON · 127.0.0.1 · cookie de sessão · X-App-Request</span></div>
+
+      <div class="card">
+        <div class="layer-head">
+          <div class="layer-title"><div class="icon" style="background:#bf5af2">&lt;/&gt;</div><div><b>Servidor local</b><span>Python 3.13 com uv · camadas separadas</span></div></div>
+          <div class="tag">CAMADA 2</div>
+        </div>
+        <div class="boxes">
+          <div class="box"><code>api/</code><b>FastAPI</b><span>Rotas, sessão e o middleware de segurança</span></div>
+          <div class="box"><code>vaults/</code><b>Cofres</b><span>Senhas, sessões, validação, transações, migrações</span></div>
+          <div class="box"><code>services/</code><b>Suporte</b><span>Backups, cotações, notícias, e-mail (SMTP)</span></div>
+          <div class="box"><code>core/</code><b>Configuração</b><span>.env, pastas por sistema, logs</span></div>
+        </div>
+        <div class="chips" style="margin-top:14px"><span class="chip purple">Python 3.13</span><span class="chip purple">uv</span><span class="chip">Pydantic</span><span class="chip">Uvicorn</span><span class="chip">cryptography: scrypt, AES-GCM</span><span class="chip">platformdirs</span></div>
+      </div>
+      <div class="connector"><span class="mono">sqlite3 da biblioteca padrão · upserts compatíveis com PostgreSQL</span></div>
+
+      <div class="card">
+        <div class="layer-head">
+          <div class="layer-title"><div class="icon" style="background:#ff9f0a">⛁</div><div><b>Dados</b><span>Um arquivo por cofre, sempre com backup</span></div></div>
+          <div class="tag">CAMADA 3</div>
+        </div>
+        <div class="data">
+          <div class="box"><b>SQLite · WAL · synchronous=FULL</b><span>Um arquivo por cofre, na pasta de dados do usuário</span>
+            <div class="kv"><span>Windows</span><span class="mono">%LOCALAPPDATA%\Lume\cofres\</span><span>macOS</span><span class="mono">~/Library/Application Support/Lume/cofres/</span></div>
+          </div>
+          <div class="box"><b>Backups automáticos</b>
+            <div class="list"><div>1 por dia e antes de trocar os dados</div><div>3 recentes + 7 diários + 4 semanais</div><div>Conferidos com integrity_check</div><div>Cópia extra: OneDrive, iCloud, pendrive</div><div>Backup manual em JSON pela tela</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:grid; gap:22px; align-content:start">
+      <div class="card side">
+        <h3>Qualidade</h3><div class="lead">Testes, padrão de código e versões</div>
+        <div class="label">Testes</div>
+        <div class="chips"><span class="chip green">pytest</span><span class="chip green">node --test</span><span class="chip green">Playwright</span></div>
+        <div class="label">Código</div>
+        <div class="chips"><span class="chip">Ruff</span><span class="chip">TypeScript strict</span><span class="chip">CI: Ubuntu, Windows, macOS</span></div>
+        <div class="label">Versões travadas</div>
+        <div class="chips"><span class="chip">uv.lock</span><span class="chip">package-lock.json</span></div>
+        <div class="label">Repositório</div>
+        <div class="chips"><span class="chip">GitHub público</span><span class="chip">AGPL-3.0</span><span class="chip">.db fora do Git</span></div>
+      </div>
+      <div class="card side">
+        <h3>Regras de ouro</h3><div class="lead">O que nunca pode quebrar</div>
+        <div class="rules">
+          <div><b>Dinheiro em centavos inteiros</b><span>Nunca float · Decimal só para converter</span></div>
+          <div><b>Data do lançamento sem fuso</b><span>AAAA-MM-DD · carimbos de tempo em UTC</span></div>
+          <div><b>Servidor só em 127.0.0.1</b><span>Nada exposto na rede de casa</span></div>
+          <div><b>Nada de fora na interface</b><span>CSP rígida · fontes e ícones no build</span></div>
+          <div><b>Licenças compatíveis com a AGPL-3.0</b><span>MIT · BSD · ISC · Apache-2.0 · OFL</span></div>
+        </div>
+      </div>
+      <div class="card side future">
+        <h3>Futuro · opcional</h3><div class="lead">Mesmas regras, muda só o entorno</div>
+        <div class="box" style="margin-top:14px"><b>Serviço online</b><div class="chips" style="margin-top:8px"><span class="chip">PostgreSQL</span><span class="chip">API em container</span><span class="chip">Login</span></div></div>
+        <div class="box" style="margin-top:10px"><b>App instalável</b><div class="chips" style="margin-top:8px"><span class="chip">Instalador assinado</span><span class="chip">Mac e Windows</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot"><div><b>Para desenvolver:</b> Git · uv · Node.js 22 LTS · VS Code</div></div>
+</body>
+</html>

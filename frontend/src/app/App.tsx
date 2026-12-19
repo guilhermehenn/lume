@@ -1,18 +1,25 @@
 // Raiz do app: tema, idioma, atalhos de teclado, rotas, folha de lançamento e avisos.
 
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { start, useSession } from '../data/session'
 import { getSettings, onStoreError, updateSettings, useSettings } from '../data/store'
 import type { Theme } from '../data/types'
 import { useI18n } from '../i18n'
 import { Account } from '../screens/Account'
 import { Banks } from '../screens/banks/Banks'
+import { CardSheet } from '../screens/cards/CardSheet'
+import { Cards } from '../screens/cards/Cards'
+import { PurchaseSheet } from '../screens/cards/PurchaseSheet'
+import { TransferSheet } from '../screens/transfers/TransferSheet'
+import { WalletCheckSheet } from '../screens/transfers/WalletCheckSheet'
 import { Categories } from '../screens/categories/Categories'
 import { EntrySheet } from '../screens/entry/EntrySheet'
 import { Export } from '../screens/Export'
 import { Home } from '../screens/home/Home'
 import { Investments } from '../screens/investments/Investments'
 import { Print } from '../screens/Print'
+import { ReminderSheet } from '../screens/reminders/ReminderSheet'
+import { Reminders } from '../screens/reminders/Reminders'
 import { Reports } from '../screens/reports/Reports'
 import { Settings } from '../screens/Settings'
 import { Gate } from '../screens/gate/Gate'
@@ -21,7 +28,7 @@ import { EmptyState } from '../ui/primitives'
 import { Toaster, toast } from '../ui/toast'
 import { openNewEntry } from './entrySheet'
 import { Layout } from './Layout'
-import { navigate, useRoute } from './router'
+import { navigate, resetRoute, useRoute } from './router'
 import { canAnimateViews, withViewTransition } from '../lib/viewTransition'
 
 const darkQuery = () => window.matchMedia?.('(prefers-color-scheme: dark)')
@@ -87,7 +94,9 @@ function useShortcuts() {
         focusTransactionsSearch()
       } else if (key === 'h') {
         e.preventDefault()
-        updateSettings({ hideValues: !getSettings().hideValues })
+        // Tecla segurada: só a primeira vale. As repetições do teclado faziam os valores piscarem
+        // e gravavam uma vez cada; o fim dependia de o número de repetições ser par ou ímpar.
+        if (!e.repeat) updateSettings({ hideValues: !getSettings().hideValues })
       }
     }
     window.addEventListener('keydown', onKey)
@@ -102,6 +111,10 @@ function Screen({ path }: { path: string }) {
       return <Home />
     case '/transactions':
       return <Transactions />
+    case '/cards':
+      return <Cards />
+    case '/reminders':
+      return <Reminders />
     case '/investments':
       return <Investments />
     case '/banks':
@@ -135,6 +148,11 @@ function Shell() {
         </div>
       </Layout>
       <EntrySheet />
+      <ReminderSheet />
+      <PurchaseSheet />
+      <CardSheet />
+      <TransferSheet />
+      <WalletCheckSheet />
     </>
   )
 }
@@ -155,12 +173,50 @@ export function App() {
     document.documentElement.lang = i18n.locale
   }, [i18n.locale])
 
+  // Sair, trocar de cofre ou excluir: o endereço volta ao começo. Antes ficavam a tela e os filtros
+  // do cofre anterior (a busca à vista na barra de endereço, e o próximo cofre abria nela, com
+  // "Nada encontrado com esses filtros"). Com a sessão vencida, não: entrando de novo, a pessoa
+  // continua onde estava.
+  const leftVault = session.status === 'locked' && (session.reason === 'logout' || session.reason === 'switch' || session.reason === 'deleted')
+  useEffect(() => {
+    if (leftVault) resetRoute()
+  }, [leftVault])
+  // A tela e os filtros guardados no endereço valem só para o cofre em que foram abertos: entrando
+  // em outro (pela tela trancada, ou depois do Voltar do navegador na tela de entrada), começa do
+  // Início. Antes de desenhar, para a tela do outro cofre não aparecer nem por um instante.
+  const openVaultId = session.status === 'open' ? session.vault.id : null
+  const lastVaultId = useRef<string | null>(null)
+  // Passou pela tela de entrada desde que a página abriu (a pessoa escolheu o cofre ali).
+  const sawGate = useRef(false)
+  useEffect(() => {
+    if (session.status === 'locked') sawGate.current = true
+  }, [session.status])
+  useLayoutEffect(() => {
+    if (!openVaultId) return
+    // Depois de recarregar a página e escolher um cofre na tela de entrada, o cofre da tela vem do
+    // histórico (abaixo). Abrindo direto pela sessão, o endereço carregado vale como está.
+    const stamped = sawGate.current ? (history.state as { lumeVault?: string } | null)?.lumeVault : undefined
+    const routeVault = lastVaultId.current ?? stamped
+    if (routeVault && routeVault !== openVaultId) resetRoute()
+    lastVaultId.current = openVaultId
+  }, [openVaultId])
+  // Cada entrada do histórico guarda o cofre em que foi aberta: Voltar, recarregar e entrar em outro
+  // cofre levava a tela e os filtros do anterior.
+  const routeKey = useRoute().key
+  useEffect(() => {
+    const state = history.state as { lumeVault?: string } | null
+    if (openVaultId && state?.lumeVault !== openVaultId) history.replaceState({ ...state, lumeVault: openVaultId }, '')
+  }, [openVaultId, routeKey])
+
   useEffect(
     () =>
       onStoreError((code) => {
         if (code === 'offline') toast.error(t('sync.offlineToast'), { duration: 8000 })
         else if (code === 'online') toast(t('sync.online'))
         else if (code === 'conflict') toast.info(t('sync.conflict'))
+        else if (code === 'storage') toast.error(t('sync.storageToast'), { duration: 10000 })
+        else if (code === 'storage-ok') toast(t('sync.storageOk'))
+        else if (code === 'swap-storage') toast.error(t('sync.swapStorage'), { duration: 10000 })
         else toast.error(t('sync.saveFailed'), { duration: 8000 })
       }),
     [t],

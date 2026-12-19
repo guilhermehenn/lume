@@ -5,7 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#000000" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- O .ico serve ao Safari e a quem não lê SVG. Sem manifesto: o app abre num endereço local,
+         numa porta que pode mudar, e não é para instalar como app do navegador.
+         O "?lume" deixa o endereço dos ícones só do Lume: se outro app local já usou a mesma porta,
+         o ícone que o navegador guardou dele não vale aqui. -->
+    <link rel="icon" href="/favicon.ico?lume" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?lume" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?lume" />
     <link rel="preload" href="/fonts/Inter-Regular.woff" as="font" type="font/woff" crossorigin />
     <link rel="preload" href="/fonts/Inter-SemiBold.woff" as="font" type="font/woff" crossorigin />
     <title>Lume</title>

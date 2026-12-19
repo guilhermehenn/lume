@@ -30,7 +30,12 @@ ALLOWED_PREFIXES = (
     "https://www.moneytimes.com.br/",
 )
 MAX_BYTES = 3_000_000
+#: Espera máxima por cada passo da conexão (conectar, cada leitura).
 TIMEOUT_SECONDS = 6.0
+#: Tempo total de uma busca. Sem ele, um servidor que manda um byte de cada vez prenderia a busca
+#: (e quem espera por ela) por muito mais que TIMEOUT_SECONDS: o limite acima vale por leitura.
+TOTAL_SECONDS = 15.0
+_CHUNK = 64 * 1024
 USER_AGENT = f"Lume/{__version__} (aplicativo local de finanças pessoais)"
 
 
@@ -38,21 +43,50 @@ class RemoteError(Exception):
     """Falha ao buscar dados externos."""
 
 
-def fetch_bytes(url: str, *, timeout: float = TIMEOUT_SECONDS, max_bytes: int = MAX_BYTES) -> bytes:
+class _AllowlistRedirect(urllib.request.HTTPRedirectHandler):
+    """Segue redirecionamentos só para endereços da lista.
+
+    Sem isso, um endereço da lista que redirecionasse levaria o Lume a buscar qualquer coisa:
+    outro site, a rede local, o próprio 127.0.0.1, ou o mesmo site trocando https por http.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201
+        if not newurl.startswith(ALLOWED_PREFIXES):
+            raise RemoteError(f"redirecionamento recusado: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_AllowlistRedirect)
+
+
+def fetch_bytes(
+    url: str,
+    *,
+    timeout: float = TIMEOUT_SECONDS,
+    max_bytes: int = MAX_BYTES,
+    total: float | None = None,
+) -> bytes:
     if not url.startswith(ALLOWED_PREFIXES):
         raise RemoteError(f"Endereço não permitido: {url}")
     request = urllib.request.Request(  # noqa: S310 (só https e endereços da lista acima)
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json, application/rss+xml, */*"},
     )
+    deadline = time.monotonic() + (TOTAL_SECONDS if total is None else total)
+    chunks: list[bytes] = []
+    size = 0
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-            data = response.read(max_bytes + 1)
+        with _OPENER.open(request, timeout=timeout) as response:
+            while chunk := response.read1(_CHUNK):
+                size += len(chunk)
+                if size > max_bytes:
+                    raise RemoteError(f"{url}: resposta grande demais")
+                if time.monotonic() > deadline:
+                    raise RemoteError(f"{url}: demorou demais")
+                chunks.append(chunk)
     except (OSError, ValueError) as exc:
         raise RemoteError(f"{url}: {exc}") from exc
-    if len(data) > max_bytes:
-        raise RemoteError(f"{url}: resposta grande demais")
-    return data
+    return b"".join(chunks)
 
 
 def fetch_json(url: str) -> Any:
