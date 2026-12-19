@@ -5,6 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { limite } from './desempenho'
 import { parseData } from '../../src/data/backup'
 import { availableYears, yearPositions } from '../../src/data/exporters'
 import { createSeedData, DataError, deleteBank, deleteCategory, deleteReportUndoable, LIMITS, restoreReport, saveInvestment, saveReport, saveTransaction, type InvestmentInput } from '../../src/data/model'
@@ -178,7 +179,7 @@ describe('investimentos para o IR', () => {
     const rows = yearPositions(state, 2025, ctx)
     const elapsed = performance.now() - started
     assert.equal(rows.length, 500)
-    assert.ok(elapsed < 300, `${elapsed.toFixed(0)} ms`)
+    assert.ok(elapsed < limite(300), `${elapsed.toFixed(0)} ms`)
     assert.ok(availableYears(state, new Date(2026, 10, 21)).includes(2026))
   })
 })
@@ -402,7 +403,7 @@ describe('veracidade: cada cálculo contra a conta lançamento por lançamento',
     const rows = groupTransactions(filterTransactions(s, { ...filters, text: 'loja 1' }), 'counterparty')
     const ms = performance.now() - t0
     assert.equal(rows.length, 11_111)
-    assert.ok(ms < 400, `${ms.toFixed(1)} ms`)
+    assert.ok(ms < limite(400), `${ms.toFixed(1)} ms`)
   })
 })
 

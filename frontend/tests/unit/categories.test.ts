@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { limite } from './desempenho'
 import { createSeedData, DataError, deleteBank, deleteCategory, deleteCategoryUndoable, duplicateCategory, LIMITS, restoreCategory, saveCategory, saveInvestment, saveReport, saveTransaction, setPrimaryBank, type CategoryInput } from '../../src/data/model'
 import { categoriesByName, categoryTotals, categoryUsageCounts } from '../../src/data/selectors'
 import { diff, emptyPending, merge, pendingCount, rebase, toPayload } from '../../src/data/sync'
@@ -125,7 +126,7 @@ describe('excluir categoria', () => {
     const changes = diff(state, deleteCategory(state, cat('pets'), cat('other_expense'), NOW))
     const elapsed = performance.now() - started
     assert.equal(changes.upserts.transactions.size, 20_000)
-    assert.ok(elapsed < 400, `${elapsed.toFixed(0)} ms`)
+    assert.ok(elapsed < limite(400), `${elapsed.toFixed(0)} ms`)
   })
 })
 
@@ -338,7 +339,7 @@ describe('"Desfazer" de cada exclusão de categoria', () => {
     console.log(`  junção: ${merged.toFixed(1)} ms; desfazer: ${restored.toFixed(1)} ms`)
     assert.equal(merge.upserts.transactions.size, 20_000)
     assert.equal(undo.upserts.transactions.size, 20_000)
-    assert.ok(merged < 400 && restored < 400, `${merged.toFixed(1)} / ${restored.toFixed(1)} ms`)
+    assert.ok(merged < limite(400) && restored < limite(400), `${merged.toFixed(1)} / ${restored.toFixed(1)} ms`)
   })
 })
 

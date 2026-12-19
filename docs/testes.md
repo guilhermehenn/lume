@@ -100,6 +100,12 @@ Variáveis dos testes no navegador:
   `localStorage` (o código já se protege disso).
 - Textos: `translate('pt', chave, parâmetros)` devolve a frase como a tela mostra; um teste confere
   que pt, en e es têm as mesmas chaves.
+- **Volume:** a mesma regra do back-end. Todo limite de tempo passa por `limite(ms)`
+  (`tests/unit/desempenho.ts`), com a folga de `FOLGA_DE_TEMPO_DOS_TESTES`. Uma comparação entre
+  dois tempos (“5 vezes mais rápido que ordenar tudo”) não usa folga: mede os dois com
+  `menorTempo()`, a rodada mais rápida de cinco depois de uma de aquecimento, porque o ruído da
+  máquina só soma tempo (no CI do PR #23, a média de três rodadas deu 4,98 vezes e o teste falhou).
+  `desempenho.test.ts` procura limites de tempo escritos sem `limite()`.
 
 ## Navegador (Playwright)
 
