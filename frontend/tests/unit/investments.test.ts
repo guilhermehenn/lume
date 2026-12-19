@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { limite } from './desempenho'
 import { positionKey, tracksQuantity } from '../../src/data/investments'
 import { createSeedData, resolveAsset, saveInvestment, type InvestmentInput } from '../../src/data/model'
 import { heldPosition, investedByType, investmentPositions, isOpenPosition } from '../../src/data/selectors'
@@ -163,7 +164,7 @@ describe('carteira pelo custo médio', () => {
     const positions = investmentPositions(s, '2026-11-21')
     const elapsed = performance.now() - started
     assert.equal(positions.length, 500)
-    assert.ok(elapsed < 150, `${elapsed.toFixed(1)} ms`)
+    assert.ok(elapsed < limite(150), `${elapsed.toFixed(1)} ms`)
   })
 })
 
@@ -428,8 +429,8 @@ describe('carteira e resgate', () => {
       const one = performance.now() - started
       console.log(`  carteira: ${all.toFixed(1)} ms; resgate (um ativo): ${one.toFixed(1)} ms`)
       assert.ok(positions.length >= 2000)
-      assert.ok(all < 400, `${all.toFixed(1)} ms`)
-      assert.ok(one < 60, `${one.toFixed(1)} ms`)
+      assert.ok(all < limite(400), `${all.toFixed(1)} ms`)
+      assert.ok(one < limite(60), `${one.toFixed(1)} ms`)
     })
   })
 

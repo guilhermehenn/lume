@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { limite } from './desempenho'
 import { parseData } from '../../src/data/backup'
 import { createSeedData, DataError, deleteBank, deleteBankUndoable, duplicateBank, LIMITS, primaryBank, restoreBank, saveBank, saveInvestment, saveReport, saveTransaction, setPrimaryBank, type BankInput } from '../../src/data/model'
 import { balanceOverview, bankUsageCounts } from '../../src/data/selectors'
@@ -166,7 +167,7 @@ describe('excluir banco', () => {
     const changes = diff(state, next)
     const elapsed = performance.now() - started
     assert.equal(changes.upserts.transactions.size, 20_000)
-    assert.ok(elapsed < 400, `${elapsed.toFixed(0)} ms`)
+    assert.ok(elapsed < limite(400), `${elapsed.toFixed(0)} ms`)
   })
 })
 
@@ -412,7 +413,7 @@ describe('desfazer, duas janelas e saldos', () => {
     assert.equal(merge.upserts.transactions.size, 20_000)
     assert.equal(undo.upserts.transactions.size, 20_000)
     assert.equal(back.transactions.filter((t) => t.bankId === itau).length, 20_000)
-    assert.ok(merged < 400 && restored < 400, `${merged.toFixed(1)} / ${restored.toFixed(1)} ms`)
+    assert.ok(merged < limite(400) && restored < limite(400), `${merged.toFixed(1)} / ${restored.toFixed(1)} ms`)
   })
 
   describe('duas janelas gravando ao mesmo tempo', () => {

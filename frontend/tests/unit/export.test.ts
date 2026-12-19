@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { limite } from './desempenho'
 import { annualReport, annualReportHtml } from '../../src/data/annualReport'
 import { BACKUP_MAX_BYTES, backupFilename, createBackup, readBackup } from '../../src/data/backup'
 import { accountantSheets, availableYears, defaultTaxYear, investmentsCsv, scheduledCount, transactionsCsv, yearCounts, yearEarnings, yearSummary, yearTotals } from '../../src/data/exporters'
@@ -161,7 +162,7 @@ describe('Exportar: CSV', () => {
     const elapsed = performance.now() - started
     assert.equal(csv.split('\r\n').length, 100_002) // cabeçalho + linhas + final vazio
     // Um formatador de data e um mapa de bancos por arquivo, e não por linha.
-    assert.ok(elapsed < 2500, `${elapsed.toFixed(0)} ms`)
+    assert.ok(elapsed < limite(2500), `${elapsed.toFixed(0)} ms`)
   })
 })
 

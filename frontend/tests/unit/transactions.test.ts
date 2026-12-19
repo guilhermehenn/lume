@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { menorTempo } from './desempenho'
 import { createBackup, readBackup } from '../../src/data/backup'
 import { createSeedData, DataError, deleteInvestment, deleteTransaction, LIMITS, restoreInvestment, restoreTransaction, saveInvestment, saveTransaction } from '../../src/data/model'
 import { payReminder, saveReminder } from '../../src/data/reminders'
@@ -155,16 +156,14 @@ describe('busca em todos os meses', () => {
       })),
     }
     const describe = describeEntry(s)
-    let started = performance.now()
+    const started = performance.now()
     const index = buildSearchIndex(s, describe)
     const build = performance.now() - started
-    started = performance.now()
-    for (const q of ['l', 'lo', 'loj', 'loja', 'loja a', 'loja acao 7']) searchEntries(index, q)
-    const typing = (performance.now() - started) / 6
+    const typing = menorTempo(() => {
+      for (const q of ['l', 'lo', 'loj', 'loja', 'loja a', 'loja acao 7']) searchEntries(index, q)
+    }) / 6
     // Sem o índice, cada tecla normaliza o texto de tudo.
-    started = performance.now()
-    allEntries(s).filter((e) => normalize(describe(e)).includes('loja acao 7'))
-    const scan = performance.now() - started
+    const scan = menorTempo(() => allEntries(s).filter((e) => normalize(describe(e)).includes('loja acao 7')))
     assert.ok(typing * 5 < scan, `tecla ${typing.toFixed(1)} ms × sem índice ${scan.toFixed(1)} ms (índice ${build.toFixed(0)} ms)`)
   })
 })

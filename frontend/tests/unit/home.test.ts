@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { limite, menorTempo } from './desempenho'
 import { createSeedData, saveInvestment, saveTransaction } from '../../src/data/model'
 import { allEntries, balanceOverview, bankBalances, homeEntries, periodSummary } from '../../src/data/selectors'
 import type { DataState, Investment, Transaction } from '../../src/data/types'
@@ -124,13 +125,8 @@ describe('últimos e próximos lançamentos', () => {
         createdAt: `2026-01-01T00:00:${String(i % 60).padStart(2, '0')}.000Z`,
       })),
     }
-    const time = (fn: () => unknown) => {
-      const started = performance.now()
-      for (let i = 0; i < 3; i++) fn()
-      return (performance.now() - started) / 3
-    }
-    const before = time(() => allEntries(s).slice(0, 6))
-    const after = time(() => homeEntries(s, '2026-11-21'))
+    const before = menorTempo(() => allEntries(s).slice(0, 6))
+    const after = menorTempo(() => homeEntries(s, '2026-11-21'))
     assert.ok(after * 5 < before, `homeEntries ${after.toFixed(1)} ms × ordenar tudo ${before.toFixed(1)} ms`)
   })
 })
@@ -287,7 +283,7 @@ describe('Início: os números batem com contas feitas de outro jeito', () => {
     for (let i = 0; i < 5; i++) run()
     const each = (performance.now() - started) / 5
     // Medido em ~15 ms na máquina de testes; o limite folgado só pega uma volta a ordenar tudo.
-    assert.ok(each < 80, `${each.toFixed(1)} ms por recálculo`)
+    assert.ok(each < limite(80), `${each.toFixed(1)} ms por recálculo`)
   })
 })
 

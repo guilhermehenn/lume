@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { limite } from './desempenho'
 import { BackupError, createBackup, parseData, readBackup } from '../../src/data/backup'
 import { INVESTMENT_TYPES, irpfCode, formatIrpf } from '../../src/data/investments'
 import { createSeedData, saveInvestment, saveTransaction, setPrimaryBank } from '../../src/data/model'
@@ -283,7 +284,7 @@ describe('lembrar quem pagou ou recebeu', () => {
     const built = performance.now() - started
     const lookups = performance.now()
     for (let i = 0; i < 1000; i++) memory.recall(`loja ${i % 500}`)
-    assert.ok(built < 200, `montar levou ${built} ms`)
-    assert.ok(performance.now() - lookups < 50)
+    assert.ok(built < limite(200), `montar levou ${built} ms`)
+    assert.ok(performance.now() - lookups < limite(50))
   })
 })
