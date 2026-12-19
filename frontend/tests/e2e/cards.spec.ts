@@ -23,14 +23,14 @@ import type { Page } from '@playwright/test'
 import { saveCard, savePurchase, type PurchaseInput } from '../../src/data/cards'
 import { createSeedData } from '../../src/data/model'
 import type { DataState } from '../../src/data/types'
-import { brl, contrastRatio, createVault, expect, mockApi, test } from './fixtures'
+import { brl, contrastRatio, createVault, escapeRegExp, expect, mockApi, test } from './fixtures'
 
 const DAY = '2027-01-05'
 const toast = (page: Page, text: string | RegExp) => page.locator('[data-toaster] > div', { hasText: text })
 const purchaseRow = (page: Page, name: string) => page.getByTestId('purchase-row').filter({ hasText: name })
 const invoiceRow = (page: Page, month: string) => page.getByTestId('invoice-row').filter({ hasText: month })
 /** Valor como o Intl formata, dentro de um texto maior (espaço não separável depois do símbolo). */
-const money = (text: string) => new RegExp(text.replace(/[.$]/g, '\\$&').replace(/ /g, '\\s'))
+const money = (text: string) => new RegExp(escapeRegExp(text).replace(/ /g, '\\s'))
 
 async function vault(page: Page): Promise<DataState> {
   const response = await page.request.get('/api/vault/data', { headers: { 'X-App-Request': '1' } })

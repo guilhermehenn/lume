@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from app.core import files, paths
+from app.core import files, paths, sqlite
 from app.core.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -59,13 +59,15 @@ def check_integrity(db_path: Path, *, quick: bool = False) -> str:
     pragma = "quick_check" if quick else "integrity_check"
     uri = f"{db_path.resolve().as_uri()}?mode=ro"
     try:
-        conn = sqlite3.connect(uri, uri=True, timeout=10)
+        conn = sqlite.connect(uri, uri=True, timeout=10)
         try:
             rows = conn.execute(f"PRAGMA {pragma}").fetchall()
         finally:
             conn.close()
     except sqlite3.DatabaseError as exc:
-        return f"erro: {exc}"
+        # O nome do erro do SQLite (SQLITE_IOERR_TRUNCATE…) diz mais que "disk I/O error".
+        name = getattr(exc, "sqlite_errorname", "")
+        return f"erro: {exc} ({name})" if name else f"erro: {exc}"
     result = "; ".join(str(row[0]) for row in rows[:5])
     return result or "erro: sem resposta"
 
@@ -142,7 +144,7 @@ def snapshot(db_path: Path, target: Path) -> None:
     """
     partial = target.with_name(target.name + ".partial")
     try:
-        source = sqlite3.connect(db_path, timeout=10)
+        source = sqlite.connect(db_path, timeout=10)
         try:
             dest = sqlite3.connect(partial)
             try:
@@ -346,9 +348,9 @@ def restore_backup(
 
     try:
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        source = sqlite3.connect(f"{backup_path.resolve().as_uri()}?mode=ro", uri=True)
+        source = sqlite.connect(f"{backup_path.resolve().as_uri()}?mode=ro", uri=True)
         try:
-            dest = sqlite3.connect(db_path, timeout=10)
+            dest = sqlite.connect(db_path, timeout=10)
             try:
                 source.backup(dest)
                 dest.execute("PRAGMA journal_mode=WAL")

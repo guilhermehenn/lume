@@ -38,7 +38,11 @@ needs_bash = pytest.mark.skipif(
     sys.platform == "win32" or BASH is None, reason="só no macOS e no Linux"
 )
 POWERSHELL = shutil.which("powershell")
-needs_powershell = pytest.mark.skipif(POWERSHELL is None, reason="só no Windows")
+# O alvo é o Windows PowerShell 5.1 do Windows. No macOS do GitHub há um "powershell" (o
+# PowerShell 7), que não tem cmd.exe nem as regras do 5.1: lá, estes testes não valem.
+needs_powershell = pytest.mark.skipif(
+    sys.platform != "win32" or POWERSHELL is None, reason="só no Windows"
+)
 
 
 def test_os_atalhos_e_os_scripts_existem():
@@ -157,6 +161,32 @@ def test_nenhum_caractere_invisivel_escrito_direto_no_codigo():
             for number, line in enumerate(lines, 1):
                 if any(ch in INVISIBLE for ch in line):
                     found.append(f"{path.relative_to(PROJECT_ROOT).as_posix()}:{number}")
+    assert found == []
+
+
+def test_scripts_nao_usam_nomes_da_configuracao_do_lume():
+    # Uma variável do bash com o nome de uma configuração (LUME_DATA_DIR…) que já veio do
+    # ambiente continua exportada, e o valor do script vai para o app. Era o LUME_DATA_DIR="" do
+    # lume_init: com a pasta de dados definida no ambiente, configurar, abrir e o backup usavam a
+    # pasta padrão. No PowerShell ($env:) e no .bat (set), o mesmo.
+    from app.core.config import KNOWN_KEYS
+
+    bash = [*PROJECT_ROOT.glob("*.sh"), *PROJECT_ROOT.glob("*.command"), *SCRIPTS.glob("*.sh")]
+    bash += LIB.glob("*.sh")
+    found = []
+    for path in [*bash, *PS1, *BAT]:
+        text = path.read_text(encoding="utf-8-sig")
+        for number, line in enumerate(text.splitlines(), 1):
+            code = line.split("#", 1)[0] if path.suffix in (".sh", ".command", ".ps1") else line
+            for key in KNOWN_KEYS:
+                patterns = [
+                    rf"(?<![\w$:{{]){key}=",  # bash: LUME_X=… (também local/export)
+                    rf"(?i)\$\{{?env:{key}\}}?\s*=",  # PowerShell: $env:LUME_X = …
+                    rf"(?i)Env:\\?{key}\b.*-Value|SetEnvironmentVariable\(\s*['\"]{key}",
+                    rf"(?i)^\s*@?set\s+\"?{key}=",  # .bat: set LUME_X=…
+                ]
+                if any(re.search(p, code) for p in patterns):
+                    found.append(f"{path.relative_to(PROJECT_ROOT).as_posix()}:{number} {key}")
     assert found == []
 
 

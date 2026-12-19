@@ -13,8 +13,6 @@ import dataclasses
 import functools
 import json
 import sqlite3
-import sys
-import time
 from collections.abc import Callable, Hashable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,6 +22,7 @@ from typing import Any
 from pydantic import ValidationError
 from pydantic.alias_generators import to_camel
 
+from app.core import sqlite
 from app.vaults import models
 
 SCHEMA_VERSION = 5
@@ -266,39 +265,23 @@ def connect(path: Path, *, readonly: bool = False) -> Iterator[sqlite3.Connectio
       uma gravação confirmada sobrevive a queda de energia (o custo é pequeno, gravações
       aqui são poucas e pequenas).
     - ``foreign_keys=ON`` em toda conexão (no SQLite vem desligado).
-    - No Windows, logo depois de outro processo fechar o arquivo (o Lume fechado de repente e
-      aberto de novo), o SQLite anterior à correção 7c103a0b7d pode devolver
-      SQLITE_IOERR_TRUNCATE ao abrir. Só a abertura é repetida, por até 3 s; nada do que a pessoa
-      fez é repetido.
+    - A abertura passa por ``app.core.sqlite``: no Windows, logo depois de o Lume ser fechado de
+      repente, ela é repetida por um instante.
     """
-    deadline = time.monotonic() + 3.0
-    while True:
-        conn = None
-        try:
-            if readonly:
-                conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
-            else:
-                conn = sqlite3.connect(path, timeout=10, isolation_level=None)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA foreign_keys=ON")
-            if not readonly:
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.execute("PRAGMA synchronous=FULL")
-        except BaseException as exc:
-            if conn is not None:
-                conn.close()
-            if (
-                sys.platform != "win32"
-                or not isinstance(exc, sqlite3.OperationalError)
-                or getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_IOERR_TRUNCATE
-            ):
-                raise
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise
-            time.sleep(min(0.05, remaining))
-        else:
-            break
+
+    def setup(conn: sqlite3.Connection) -> None:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        if not readonly:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=FULL")
+
+    if readonly:
+        conn = sqlite.connect(
+            f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=10, setup=setup
+        )
+    else:
+        conn = sqlite.connect(path, timeout=10, isolation_level=None, setup=setup)
     try:
         yield conn
     finally:

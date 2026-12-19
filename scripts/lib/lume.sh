@@ -21,7 +21,10 @@ lume_init() {
   LUME_COMPONENTS=""
   LUME_PENDING=0
   LUME_TOOLS=1 LUME_TESTS=1 LUME_DIAG=0 LUME_MODE_SET=0 LUME_VSCODE=0 LUME_SHORTCUT="" LUME_HELP=0
-  LUME_DATA_DIR=""
+  # Nenhum nome de configuração do Lume (LUME_PORT, LUME_DATA_DIR…) aqui: se ele veio do ambiente,
+  # o bash continua exportando a variável, e o valor do script iria para o app
+  # (test_scripts.py confere).
+  LUME_DATA_PATH=""
   LUME_TESTS_FAILED=0
   LUME_ORIGINAL_PATH="$PATH"
   export PYTHONUTF8=1 PYTHONUNBUFFERED=1
@@ -550,8 +553,8 @@ lume_step_data() {
   elif [ "$code" -ne 0 ]; then
     ui_fail "Não foi possível preparar o banco de dados (código $code)." "Veja a mensagem acima. Seus dados não foram apagados: a configuração nunca apaga a pasta de dados."
   fi
-  LUME_DATA_DIR="$(printf '%s\n' "$out" | sed -n 's/^ *Pasta de dados: *//p' | head -n 1)"
-  local shown="${LUME_DATA_DIR:-pasta de dados}"
+  LUME_DATA_PATH="$(printf '%s\n' "$out" | sed -n 's/^ *Pasta de dados: *//p' | head -n 1)"
+  local shown="${LUME_DATA_PATH:-pasta de dados}"
   case "$shown" in "$HOME"/*) shown="~${shown#"$HOME"}" ;; esac
   lume_component "Banco e backup" "$shown" ok "pronto"
 }

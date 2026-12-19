@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test'
 import { createSeedData, saveInvestment, type InvestmentInput } from '../../src/data/model'
 import { addDays } from '../../src/lib/dates'
 import type { DataState, Investment } from '../../src/data/types'
-import { createVault, expect, mockApi, test } from './fixtures'
+import { createVault, escapeRegExp, expect, mockApi, test } from './fixtures'
 
 test.beforeEach(async ({ page }) => {
   await mockApi(page)
@@ -546,7 +546,7 @@ test('veracidade: total, por tipo e resultado batem com o cofre e com Relatório
   await expect(card(page, 'Total investido')).toContainText(brl(expected.total))
   await expect(card(page, 'Resultado em vendas e resgates').first()).toContainText(`+${brl(expected.realized)}`)
   for (const [label, type] of [['Fundos de investimento', 'fund'], ['Fundos imobiliários (FII)', 'fii'], ['Ações', 'stock'], ['CDB / RDB / LC', 'cdb']] as const) {
-    await expect(page.getByRole('button', { name: new RegExp(`^${label.replace(/[()]/g, '\\$&')}`) })).toContainText(brl(expected.byType.get(type)!))
+    await expect(page.getByRole('button', { name: new RegExp(`^${escapeRegExp(label)}`) })).toContainText(brl(expected.byType.get(type)!))
   }
   await expect(position(page, 'PETR4')).toContainText('90 × R$ 10,67')
   await expect(position(page, FUND.asset)).toContainText('6 × R$ 1.000,00')

@@ -12,12 +12,12 @@ import type { Page } from '@playwright/test'
 import { createSeedData, saveTransaction, setPrimaryBank } from '../../src/data/model'
 import { saveTransfer, type TransferInput } from '../../src/data/transfers'
 import type { DataState } from '../../src/data/types'
-import { brl, contrastRatio, createVault, expect, mockApi, test } from './fixtures'
+import { brl, contrastRatio, createVault, escapeRegExp, expect, mockApi, test } from './fixtures'
 
 const DAY = '2026-12-07'
 const toast = (page: Page, text: string | RegExp) => page.locator('[data-toaster] > div', { hasText: text })
 const bankRow = (page: Page, name: string) => page.locator('#main li').filter({ has: page.getByText(name, { exact: true }) })
-const money = (text: string) => new RegExp(text.replace(/[.$+]/g, '\\$&').replace(/ /g, '\\s'))
+const money = (text: string) => new RegExp(escapeRegExp(text).replace(/ /g, '\\s'))
 
 async function vault(page: Page): Promise<DataState> {
   const response = await page.request.get('/api/vault/data', { headers: { 'X-App-Request': '1' } })

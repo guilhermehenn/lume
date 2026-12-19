@@ -13,12 +13,14 @@ Fechar o app de repente (janela fechada, queda de energia) não pode deixar o ba
 
 from __future__ import annotations
 
+import sqlite3
 from functools import lru_cache
 
 import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+from app.core import sqlite
 from app.core.paths import db_file
 
 
@@ -48,10 +50,15 @@ def _begin(connection) -> None:  # noqa: ANN001
 def get_engine() -> Engine:
     # O SQLite cria o arquivo, mas não a pasta: sem ela, "unable to open database file".
     db_file().parent.mkdir(parents=True, exist_ok=True)
-    engine = sa.create_engine(
-        database_url(),
-        connect_args={"check_same_thread": False, "timeout": 10},
-    )
+    path = db_file()
+
+    def connect() -> sqlite3.Connection:
+        # A abertura passa por app.core.sqlite: no Windows, logo depois de o Lume ser fechado de
+        # repente, ela é repetida por um instante. Os PRAGMAs vêm depois, no evento "connect".
+        # O arquivo é o desta hora, o mesmo da URL do engine.
+        return sqlite.connect(path, check_same_thread=False, timeout=10)
+
+    engine = sa.create_engine(database_url(), creator=connect)
     event.listen(engine, "connect", _apply_sqlite_pragmas)
     event.listen(engine, "begin", _begin)
     return engine

@@ -9,7 +9,7 @@ import type { Locator, Page } from '@playwright/test'
 import { createSeedData, saveInvestment, saveReport, saveTransaction, type InvestmentInput } from '../../src/data/model'
 import type { DataState, Kind } from '../../src/data/types'
 import { createI18n } from '../../src/i18n'
-import { createVault, expect, mockApi, test } from './fixtures'
+import { createVault, escapeRegExp, expect, mockApi, test } from './fixtures'
 
 async function browserToday(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -222,7 +222,7 @@ test.describe('Relatórios: desfazer, duas janelas e números', () => {
 
   const toast = (page: Page, text: string | RegExp) => page.locator('[data-toaster] > div', { hasText: text })
   const brl = (cents: number) => `R$ ${(Math.abs(cents) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  const brlRe = (cents: number) => new RegExp(`${cents < 0 ? '[-−]' : ''}R\\$\\s${brl(cents).slice(3).replace(/\./g, '\\.')}`)
+  const brlRe = (cents: number) => new RegExp(`${cents < 0 ? '[-−]' : ''}R\\$\\s${escapeRegExp(brl(cents).slice(3))}`)
 
   /** Cofre com lançamentos do mês e do mês passado e três relatórios salvos. */
   function vault(today: string, reports: string[] = []) {

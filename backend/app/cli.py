@@ -359,12 +359,21 @@ def cmd_vaults(_args: argparse.Namespace) -> int:
     return 0
 
 
-#: Mensagem de cada regra da senha, como na tela (`create.errors.password*`).
-_PASSWORD_RULES = {
+#: Mensagem de cada regra da senha, como na tela (`create.errors.password*`). São só textos fixos:
+#: nada que a pessoa digitou vai para a tela.
+_RULE_MESSAGES = {
     "weak-password-short": "A senha precisa ter pelo menos 8 caracteres.",
     "weak-password-long": "Senha longa demais (máximo de 200 caracteres).",
     "weak-password-spaces": "A senha não pode começar nem terminar com espaço.",
 }
+_RESET_FAILED = (
+    "Não deu para trocar a senha. Confira se o Lume está fechado e se há espaço no disco, e rode"
+    " de novo."
+)
+_BACKUP_FAILED = (
+    "Não deu para fazer o backup do cofre antes de trocar a senha. Confira o espaço no disco e a"
+    " pasta de backups (app.cli info), e rode de novo."
+)
 
 
 def cmd_reset_password(args: argparse.Namespace) -> int:
@@ -379,6 +388,7 @@ def cmd_reset_password(args: argparse.Namespace) -> int:
 def _reset_password(args: argparse.Namespace) -> int:
     import getpass
 
+    from app.services import backup
     from app.vaults import registry, service
 
     target = _vault_target(args)
@@ -395,7 +405,7 @@ def _reset_password(args: argparse.Namespace) -> int:
             return 1
         new = getpass.getpass("  Nova senha: ")
         # A regra antes de pedir de novo: antes, a senha fraca só era recusada depois de repetida.
-        problem = _password_problem(new)
+        problem = _rule_problem(new)
         if problem:
             print(f"  ERRO: {problem} Nada foi alterado.", file=sys.stderr)
             return 1
@@ -405,10 +415,12 @@ def _reset_password(args: argparse.Namespace) -> int:
     try:
         service.reset_password_offline(vault_id, new)
     except Exception as exc:  # noqa: BLE001 - mensagem amigável para qualquer falha
-        code = getattr(exc, "code", "")
         # Uma mensagem por regra (as mesmas da tela): antes, espaço nas pontas e senha longa demais
-        # também diziam "pelo menos 8 caracteres".
-        msg = _PASSWORD_RULES.get(code, str(exc))
+        # também diziam "pelo menos 8 caracteres". Nunca o texto da exceção: ela vem de onde a
+        # senha passou.
+        msg = _rule_message(getattr(exc, "code", ""))
+        if not msg:
+            msg = _BACKUP_FAILED if isinstance(exc, backup.BackupError) else _RESET_FAILED
         print(f"  ERRO: {msg} Nada foi alterado.", file=sys.stderr)
         return 1
     print("  Senha trocada. Um backup do cofre foi feito antes.")
@@ -417,13 +429,26 @@ def _reset_password(args: argparse.Namespace) -> int:
     return 0
 
 
-def _password_problem(password: str) -> str:
+def _rule_problem(candidate: str) -> str:
+    """A mensagem da regra que a nova senha não cumpre ("" se ela serve)."""
     from app.vaults import registry
 
     try:
-        registry.validate_password(password)
+        registry.validate_password(candidate)
     except registry.RegistryError as exc:
-        return _PASSWORD_RULES.get(exc.code, str(exc))
+        return _rule_message(exc.code) or "A senha não segue as regras."
+    return ""
+
+
+def _rule_message(code: str) -> str:
+    """A mensagem fixa de uma regra da senha ("" se o código não é de uma regra).
+
+    Só textos de _RULE_MESSAGES vão para a tela, nunca o texto de uma exceção: ela vem de onde a
+    senha passou e poderia trazer a própria senha.
+    """
+    for rule, message in _RULE_MESSAGES.items():
+        if code == rule:
+            return message
     return ""
 
 

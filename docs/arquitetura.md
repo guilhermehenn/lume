@@ -50,7 +50,7 @@ O back-end serve a interface montada (`frontend/dist`) e a API em `/api`. Os scr
 | `app/vaults/` | Cofres: arquivo SQLite por cofre (`store.py`), lista e validações (`registry.py`), senhas e chaves (`crypto.py`), sessões e limites de tentativas (`sessions.py`), casos de uso (`service.py`), backup diário e migrações (`maintenance.py`), validação dos dados (`models.py`) | services, core |
 | `app/services/` | Backup, cotações (`market.py`), notícias (`news.py`), envio de e-mail por SMTP (`mailer.py`) e acesso remoto com lista de endereços permitidos e cache (`remote.py`: uma busca por vez, sem fazer esperar quem já tem dado guardado; redirecionamento só para a lista; 15 s no total por busca; nova tentativa só depois de um intervalo quando a internet cai; números NaN/infinito recusados) | core |
 | `app/api/` | Rotas HTTP e segurança. Só traduz HTTP | todas acima |
-| `app/core/` | Configuração (`.env`), caminhos da pasta de dados (platformdirs), gravação de arquivos que aguenta o app fechado no meio (`files.py`), logging, padrão visual do terminal (`terminal.py`), trava de instância única | — |
+| `app/core/` | Configuração (`.env`), caminhos da pasta de dados (platformdirs), gravação de arquivos que aguenta o app fechado no meio (`files.py`), abertura de todo arquivo SQLite (`sqlite.py`), logging, padrão visual do terminal (`terminal.py`), trava de instância única | — |
 | `app/web/` | Página provisória servida quando `frontend/dist` ainda não foi montado | — |
 | `app/cli.py`, `app/launcher.py` | Linha de comando (`doctor`, `backup`, `restore`, `redefinir-senha`…) e inicialização (porta livre, navegador, backup diário) | todas acima |
 
@@ -199,6 +199,10 @@ Detalhes:
   inclusive, também no `lume.db`) e todo arquivo é gravado num temporário que só troca de nome
   completo (`app/core/files.py`). As sobras são apagadas ao abrir (`bootstrap.remove_leftovers`).
   Detalhes em [Modelo de dados](dados.md#fechar-de-repente).
+- Abrir de novo logo depois de fechar de repente: no Windows, o arquivo `-shm` do processo morto
+  demora um instante para ser solto, e o SQLite devolve `SQLITE_IOERR_TRUNCATE`. Toda abertura
+  (cofres, banco interno, backups) passa por `app/core/sqlite.py`, que repete só a abertura, só
+  esse erro e só no Windows, por até 3 s.
 - Cofres: `.../Lume/backups/cofres/<id>/`, um automático por dia ao abrir o app, e antes de
   migrar, de redefinir a senha, de excluir, de restaurar um backup, de carregar o exemplo e de
   apagar tudo. Banco interno: `.../Lume/backups/`.

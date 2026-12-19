@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import os
 import signal
-import sqlite3
 import subprocess
 import sys
 import textwrap
 import time
 import urllib.request
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +27,7 @@ import pytest
 from test_vaults import new_vault
 
 from app import bootstrap, launcher
-from app.core import config, files, paths
+from app.core import config, files, paths, sqlite
 from app.data import migrate
 from app.launcher import close_gracefully_on_hangup, find_free_port
 from app.services import backup, package
@@ -80,7 +80,8 @@ def park(*_args, **_kwargs):
 
 
 def _tables(db: Path) -> set[str]:
-    with sqlite3.connect(db) as conn:
+    # Pela abertura do app: no Windows, logo depois de matar o processo, ela repete por um instante.
+    with closing(sqlite.connect(db)) as conn:
         rows = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
     return {r[0] for r in rows}
 

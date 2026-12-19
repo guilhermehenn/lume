@@ -48,9 +48,10 @@ repositório. As correções listadas no fim são as da 1.5.14.
 - A versão é publicada pelo site (Actions → Release): os testes rodam antes de empacotar, e o ZIP
   é instalado e aberto antes de sair.
 - Mantidas as correções feitas na 1.0.0 publicada, que esta linha de versões ainda não tinha: o
-  cofre volta a abrir no Windows logo depois de o Lume ser fechado de repente; um aviso de
-  confirmação fechado durante a animação não deixa mais a tela travada; e cotações e notícias que
-  falham mostram só o nome da fonte (o detalhe vai para o registro).
+  cofre volta a abrir no Windows logo depois de o Lume ser fechado de repente, agora também na
+  conferência dos backups e no banco interno (toda abertura de arquivo passa pelo mesmo lugar); um
+  aviso de confirmação fechado durante a animação não deixa mais a tela travada; e cotações e
+  notícias que falham mostram só o nome da fonte (o detalhe vai para o registro).
 - Documentos antigos de revisão saíram de `docs/`.
 
 ### Corrigido
@@ -107,6 +108,11 @@ repositório. As correções listadas no fim são as da 1.5.14.
 - **Configuração pelo ZIP da página de versões:** usa a interface que vem pronta no pacote e pula
   os testes automáticos, que só vêm no código do repositório, sem avisar de falhas que não
   aconteceram.
+- **Pasta de dados definida no ambiente (`LUME_DATA_DIR`), no macOS e no Linux:** os scripts de
+  configuração, de abertura e de backup passavam ao Lume a pasta padrão no lugar dela. Agora vale a
+  pasta definida.
+- **`redefinir-senha` pelo terminal:** uma falha fora das regras da senha mostrava o texto interno
+  do erro; agora mostra o que fazer, sem nada do que foi digitado.
 - **Excluir cofre:**
   - Com alterações ainda não gravadas (o Lume sem responder), o cofre era excluído na hora, e a
     cópia de segurança ficava sem elas. Agora o Lume grava antes; se não conseguir, avisa e não

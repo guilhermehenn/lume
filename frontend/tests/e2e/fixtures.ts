@@ -118,9 +118,14 @@ export const CURRENT_MONTH_LABEL = (() => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 })()
 
+/** O texto como ele é, dentro de uma expressão regular: todos os caracteres especiais escapados. */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 /** Valor em dinheiro como o Intl formata (espaço não separável depois do símbolo). */
 export function brl(text: string): RegExp {
-  return new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\$]/g, '\\$&').replace(/ /g, '\\s')}$`)
+  return new RegExp(`^${escapeRegExp(text).replace(/ /g, '\\s')}$`)
 }
 
 /** Carrega os dados de exemplo pela própria interface (Configurações). */
