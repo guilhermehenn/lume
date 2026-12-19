@@ -1,11 +1,14 @@
 name: Release
 
-# Publica uma versão do Lume: confere a versão, roda os testes, monta a interface, empacota
-# lume-vX.Y.Z.zip (só o que o app precisa, com frontend/dist pronto) com o .sha256 e usa as
-# notas do CHANGELOG.md.
+# Publica uma versão do Lume em duas etapas:
+# 1. Montar e testar (só leitura): confere a versão, roda os testes, monta a interface, empacota
+#    lume-vX.Y.Z.zip (só o que o app precisa, com frontend/dist pronto) com o .sha256, instala e
+#    abre o app a partir do ZIP e separa as notas do CHANGELOG.md.
+# 2. Publicar (só com a versão preenchida): gera o atestado de procedência do ZIP e cria a release
+#    com o ZIP, o .sha256 e as notas.
 # Pelo site: Actions → Release → Run workflow, no branch main, com a versão preenchida.
 # A tag vX.Y.Z é criada na publicação. Uma tag vX.Y.Z enviada pelo Git também publica.
-# Com a versão em branco, só monta o ZIP para conferir, sem publicar.
+# Com a versão em branco, só monta o ZIP para conferir (artefato lume-zip-de-teste), sem publicar.
 on:
   push:
     tags: ["v*.*.*"]
@@ -19,31 +22,53 @@ on:
 permissions:
   contents: read
 
+# Uma execução de cada vez; a seguinte espera a anterior terminar.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  release:
+  pacote:
+    name: Montar e testar
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 30
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+      pkg: ${{ steps.versao.outputs.pkg }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Definir a versão
+        id: versao
         env:
           ENTRADA: ${{ github.ref_type == 'tag' && github.ref_name || inputs.versao }}
         run: |
           v="${ENTRADA// /}"
           v="${v#v}"
           if [ -n "$v" ]; then
+            if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Versão inválida. Use três números separados por pontos, por exemplo 1.0.1."
+              exit 1
+            fi
             if [ "$GITHUB_REF_TYPE" != "tag" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
               echo "::error::Para publicar, rode o workflow no branch main."
               exit 1
             fi
-            echo "VERSAO=$v" >> "$GITHUB_ENV"
-            echo "PKG=lume-v$v.zip" >> "$GITHUB_ENV"
+            pkg="lume-v$v.zip"
           else
-            echo "VERSAO=" >> "$GITHUB_ENV"
-            echo "PKG=lume-teste-${GITHUB_SHA::7}.zip" >> "$GITHUB_ENV"
+            pkg="lume-teste-${GITHUB_SHA::7}.zip"
           fi
+          {
+            echo "VERSAO=$v"
+            echo "PKG=$pkg"
+            echo "SAIDA=$RUNNER_TEMP/saida"
+          } >> "$GITHUB_ENV"
+          {
+            echo "versao=$v"
+            echo "pkg=$pkg"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Conferir a versão
         if: env.VERSAO != ''
@@ -73,7 +98,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: lts/*
 
       - name: Testes e montagem da interface
         working-directory: frontend
@@ -85,7 +110,7 @@ jobs:
       - name: Empacotar
         run: |
           out="$RUNNER_TEMP/pkg"
-          mkdir -p "$out"
+          mkdir -p "$out" "$SAIDA"
           git archive --format=tar --prefix=lume/ HEAD -- \
             LICENSE NOTICE README.md SECURITY.md CHANGELOG.md LEIA-ME-PRIMEIRO.txt .env.example \
             configurar-windows.bat configurar-macos.command \
@@ -95,16 +120,14 @@ jobs:
             | tar -x -C "$out"
           mkdir -p "$out/lume/frontend"
           cp -r frontend/dist "$out/lume/frontend/dist"
-          (cd "$out" && zip -qrX "$GITHUB_WORKSPACE/$PKG" lume)
-          sha256sum "$PKG" > "$PKG.sha256"
+          (cd "$out" && zip -qrX "$SAIDA/$PKG" lume)
+          (cd "$SAIDA" && sha256sum "$PKG" > "$PKG.sha256")
 
-      # Instala e abre o app a partir do ZIP, como o configurar e o iniciar fazem no computador
-      # de quem instala. Se faltar no pacote algo que o app usa, a versão não sai.
       - name: Testar o ZIP
         run: |
           dir="$RUNNER_TEMP/teste-zip"
           rm -rf "$dir" && mkdir -p "$dir"
-          unzip -q "$PKG" -d "$dir"
+          unzip -q "$SAIDA/$PKG" -d "$dir"
           cd "$dir/lume"
           test -f frontend/dist/index.html
           test ! -e frontend/package.json
@@ -130,16 +153,6 @@ jobs:
             exit 1
           fi
 
-      - name: Guardar o ZIP para conferir
-        if: env.VERSAO == ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lume-zip-de-teste
-          path: |
-            ${{ env.PKG }}
-            ${{ env.PKG }}.sha256
-          retention-days: 7
-
       - name: Notas da versão
         if: env.VERSAO != ''
         run: |
@@ -148,15 +161,48 @@ jobs:
             found && /^## \[/ { exit }
             found && /^\[.*\]: / { exit }
             found { print }
-          ' CHANGELOG.md > notes.md
-          test -s notes.md
+          ' CHANGELOG.md > "$SAIDA/notes.md"
+          test -s "$SAIDA/notes.md"
+
+      # Com a versão em branco, o artefato se chama lume-zip-de-teste: é o ZIP para conferir.
+      - name: Guardar o pacote
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.VERSAO == '' && 'lume-zip-de-teste' || 'lume-zip' }}
+          path: ${{ env.SAIDA }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publicar:
+    name: Publicar
+    needs: pacote
+    if: needs.pacote.outputs.versao != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # criar a tag e a release
+      id-token: write # assinar o atestado de procedência
+      attestations: write # guardar o atestado
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lume-zip
+          path: saida
+
+      # Atestado de procedência: prova que o ZIP saiu deste workflow, a partir deste commit.
+      # Para conferir: gh attestation verify lume-vX.Y.Z.zip -R guilhermehenn/lume
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: saida/${{ needs.pacote.outputs.pkg }}
 
       # O gh cria a release como rascunho, anexa o ZIP e o .sha256 e só então publica, que é a
       # ordem exigida com "release immutability" ligado. Sem a tag, ela nasce neste commit.
       - name: Publicar
-        if: env.VERSAO != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSAO: ${{ needs.pacote.outputs.versao }}
+          PKG: ${{ needs.pacote.outputs.pkg }}
         run: |
-          gh release create "v$VERSAO" "$PKG" "$PKG.sha256" \
-            --target "$GITHUB_SHA" --title "Lume $VERSAO" --notes-file notes.md
+          gh release create "v$VERSAO" "saida/$PKG" "saida/$PKG.sha256" \
+            --target "$GITHUB_SHA" --title "Lume $VERSAO" --notes-file saida/notes.md
