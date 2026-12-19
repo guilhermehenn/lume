@@ -12,6 +12,7 @@ import sqlite3
 import time
 
 import pytest
+from desempenho import limite
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from test_vault_api import LOCAL, H, create
@@ -205,7 +206,7 @@ def test_apagar_tudo_com_100_mil_lancamentos_com_a_copia():
     assert data["transactions"] == [] and [b["id"] for b in data["banks"]] == ["nb"]
     copy = backup.list_backups(registry.vault_backups_dir(session.vault_id))[0]
     assert _count(copy.path, "transactions") == 100_000
-    assert elapsed < 10
+    assert elapsed < limite(10)
 
 
 def test_lista_de_copias_de_um_cofre_sem_nenhuma():
@@ -357,4 +358,4 @@ def test_desfazer_apagar_tudo_com_100_mil_lancamentos():
     elapsed = time.perf_counter() - started
     print(f"\n  desfazer apagar tudo (100 mil lançamentos, com a cópia): {elapsed * 1000:.0f} ms")
     assert len(service.load_data(session)["data"]["transactions"]) == 100_000
-    assert elapsed < 15
+    assert elapsed < limite(15)

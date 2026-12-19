@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from desempenho import limite
 from test_vaults import PASSWORD, bank, category, inv, new_vault, state, tx
 
 from app.services import market, news, remote
@@ -331,7 +332,7 @@ def test_abrir_cofre_com_100_mil_lancamentos():
         best = min(best, time.perf_counter() - started)
     assert len(payload["data"]["transactions"]) == 100_000
     print(f"\n  abrir cofre com 100 mil lançamentos: {best * 1000:.0f} ms")
-    assert best < 1.5
+    assert best < limite(1.5)
 
 
 NOW = "2026-01-01T00:00:00Z"

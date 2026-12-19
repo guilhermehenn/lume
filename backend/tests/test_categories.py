@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import pytest
+from desempenho import limite
 from test_vaults import NOW, bank, category, inv, new_vault, state, tx
 
 from app.vaults import models, registry, service
@@ -158,7 +159,7 @@ def test_excluir_movendo_20_mil_lancamentos():
     service.apply_changes(session, payload)
     elapsed = time.perf_counter() - started
     print(f"\n  excluir categoria movendo 20 mil lançamentos: {elapsed * 1000:.0f} ms")
-    assert elapsed < 5
+    assert elapsed < limite(5)
 
 
 def test_conferencias_de_categoria_usam_o_indice():
@@ -408,4 +409,4 @@ def test_juncao_e_desfazer_com_50_mil_lancamentos():
     assert _sql(session, "SELECT COUNT(*) FROM transactions WHERE category_id = 'mercado'") == [
         (50_000,)
     ]
-    assert merged < 5 and restored < 5
+    assert merged < limite(5) and restored < limite(5)

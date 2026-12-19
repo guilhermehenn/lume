@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# Executores compartilhados: o mesmo trabalho às vezes leva várias vezes mais (outras máquinas no
+# mesmo servidor, antivírus no Windows). Multiplica os limites de tempo dos testes de volume
+# (backend/tests/desempenho.py).
+env:
+  FOLGA_DE_TEMPO_DOS_TESTES: "3"
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

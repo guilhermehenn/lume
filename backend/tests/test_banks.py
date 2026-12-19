@@ -13,6 +13,7 @@ import sqlite3
 import time
 
 import pytest
+from desempenho import limite
 from test_vaults import NOW, bank, category, inv, new_vault, state, tx
 
 from app.vaults import models, registry, service
@@ -208,7 +209,7 @@ def test_juncao_com_20_mil_lancamentos():
     elapsed = time.perf_counter() - started
     print(f"\n  excluir banco movendo 20 mil lançamentos: {elapsed * 1000:.0f} ms")
     assert _total(path) == before
-    assert elapsed < 5
+    assert elapsed < limite(5)
 
 
 def test_categoria_do_lancamento_movido_continua_conferida():
@@ -473,4 +474,4 @@ def test_juncao_e_desfazer_com_50_mil_lancamentos():
         f"\n  50 mil lançamentos: junção {merged * 1000:.0f} ms, desfazer {restored * 1000:.0f} ms"
     )
     assert _sql_total(session) == total
-    assert merged < 5 and restored < 5
+    assert merged < limite(5) and restored < limite(5)

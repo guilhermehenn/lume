@@ -17,6 +17,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import pytest
+from desempenho import limite
 from test_vaults import NOW, bank, inv, new_vault, state
 
 from app.vaults import models, registry, service
@@ -185,7 +186,7 @@ def test_20_mil_operacoes_gravam_e_abrem_rapido():
     opened = time.perf_counter() - started
     print(f"\n  20 mil operações: gravar {saved * 1000:.0f} ms, abrir {opened * 1000:.0f} ms")
     assert len(loaded) == 20_000
-    assert saved < 5 and opened < 1
+    assert saved < limite(5) and opened < limite(1)
 
 
 @pytest.fixture(autouse=True)
@@ -446,5 +447,5 @@ def test_gravar_editar_e_excluir_num_cofre_com_100_mil_operacoes():
     assert len(loaded) == models.MAX_ITEMS["investments"] - 10
     for label, ms in medians.items():
         # Medido em poucos ms; o limite folgado só pega uma volta a conferir o cofre inteiro.
-        assert ms < 100, f"{label}: {ms:.1f} ms"
-    assert opened < 3
+        assert ms < limite(0.1) * 1000, f"{label}: {ms:.1f} ms"
+    assert opened < limite(3)

@@ -18,6 +18,7 @@ from email import message_from_bytes, policy
 from pathlib import Path
 
 import pytest
+from desempenho import limite
 from fastapi.testclient import TestClient
 from test_vault_api import LOCAL, H, create
 from test_vaults import NOW, bank, category, inv, new_vault, state, tx
@@ -166,7 +167,7 @@ def test_backup_grande_restaura_e_abre_rapido():
     print(f"\n  100 mil lançamentos: restaurar {saved * 1000:.0f} ms, abrir {opened * 1000:.0f} ms")
     assert len(loaded) == 100_000
     assert sum(x["amount"] for x in loaded) == sum(x["amount"] for x in many)
-    assert saved < 20 and opened < 3
+    assert saved < limite(20) and opened < limite(3)
 
 
 # ---------------------------------------------------------------- e-mail

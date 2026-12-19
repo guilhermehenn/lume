@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# Executores compartilhados: multiplica os limites de tempo dos testes de volume
+# (backend/tests/desempenho.py), como no CI.
+env:
+  FOLGA_DE_TEMPO_DOS_TESTES: "3"
+
 # Uma execução de cada vez; a seguinte espera a anterior terminar.
 concurrency:
   group: release

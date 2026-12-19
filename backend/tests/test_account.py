@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 import pytest
+from desempenho import limite
 from fastapi.testclient import TestClient
 from test_vault_api import LOCAL, H, create
 from test_vault_api import PASSWORD as API_PASSWORD
@@ -202,7 +203,7 @@ def test_lista_de_20_cofres_grandes_e_rapida():
     elapsed = time.perf_counter() - started
     print(f"\n  lista de 20 cofres com 100 mil lançamentos cada: {elapsed * 1000:.0f} ms")
     assert len(found) == 20 and all(v.entries == 100_000 for v in found)
-    assert elapsed < 1.5
+    assert elapsed < limite(1.5)
 
 
 # ---------------------------------------------------------------- pela API

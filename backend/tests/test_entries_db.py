@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
+from desempenho import limite
 from test_vaults import bank, category, inv, new_vault, state, tx
 
 from app.vaults import models, registry, service, store
@@ -166,8 +167,8 @@ def test_gravar_um_lancamento_nao_depende_do_tamanho_do_cofre(isolated_settings)
         f"\n  100 mil no cofre: gravar 1 = {best * 1000:.0f} ms;"
         f" gravar 5 mil de uma vez = {batch_time:.2f} s"
     )
-    assert best < 0.25
-    assert batch_time < 10
+    assert best < limite(0.25)
+    assert batch_time < limite(10)
 
 
 # ---------------------------------------------------------------- navegador e servidor

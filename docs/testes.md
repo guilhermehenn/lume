@@ -86,6 +86,11 @@ Variáveis dos testes no navegador:
   propósito termina com `LOGIN_THROTTLE.success(vault_id)`.
 - **Volume:** testes com 100 mil lançamentos ou operações medem o tempo e falham acima de um limite
   folgado (para não ficarem instáveis em máquinas lentas). O tempo medido aparece com `pytest -s`.
+  Todo limite passa por `limite()` (`tests/desempenho.py`), que o multiplica pela variável
+  `FOLGA_DE_TEMPO_DOS_TESTES`: os workflows usam 3, porque os executores do GitHub são
+  compartilhados (no Windows, desfazer uma junção de 50 mil lançamentos já levou 7,3 s, cinco
+  vezes a própria junção, que grava o mesmo tanto); sem a variável, vale o limite escrito.
+  `test_desempenho.py` procura limites de tempo escritos sem `limite()`.
 
 ## Regras da interface (node --test)
 
@@ -166,7 +171,8 @@ Um teste novo entra no arquivo da tela dele.
   servidor).
 - **Um comentário curto** perto da conferência que pega o erro, dizendo o que ela garante (não a
   história da correção, que fica no commit).
-- **Volume com folga:** o limite de tempo de um teste de volume é várias vezes o medido.
+- **Volume com folga:** o limite de tempo de um teste de volume é várias vezes o medido, escrito
+  como `limite(segundos)`.
 - **Nada de espera fixa** (`waitForTimeout`) para esperar a tela: use as conferências do Playwright,
   que esperam sozinhas. Espera fixa só quando o teste precisa que o tempo passe (o aviso de 10 s
   sumir, por exemplo) ou para medir.

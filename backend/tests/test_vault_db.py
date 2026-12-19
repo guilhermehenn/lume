@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+from desempenho import limite
 from test_vaults import PASSWORD, bank, category, new_vault, new_vault_with_code, state, tx
 
 from app.vaults import crypto, models, registry, service, store
@@ -489,10 +490,10 @@ def test_desempenho_com_muitos_dados_e_muitos_cofres(isolated_settings):
         f" · gravar 1: {saved_in * 1000:.0f}ms · listar 26 cofres: {listed_in * 1000:.0f}ms"
     )
     # Limites folgados (máquinas lentas, antivírus); o normal é bem menos.
-    assert created_in < 15
-    assert loaded_in < 5
-    assert saved_in < 2
-    assert listed_in < 5
+    assert created_in < limite(15)
+    assert loaded_in < limite(5)
+    assert saved_in < limite(2)
+    assert listed_in < limite(5)
 
 
 def test_dois_pedidos_iguais_ao_mesmo_tempo_criam_um_cofre_so(isolated_settings):

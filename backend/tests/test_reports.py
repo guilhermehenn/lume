@@ -15,6 +15,7 @@ import sqlite3
 import time
 
 import pytest
+from desempenho import limite
 from test_vaults import NOW, bank, category, new_vault, state, tx
 
 from app.vaults import models, registry, service
@@ -164,7 +165,7 @@ def test_limite_de_relatorios_e_200_de_uma_vez():
     service.apply_changes(session, _changes(1, {"reports": many}))
     elapsed = time.perf_counter() - started
     print(f"\n  {limit} relatórios salvos de uma vez: {elapsed * 1000:.0f} ms")
-    assert elapsed < 2
+    assert elapsed < limite(2)
     assert "passaria de" in _fails(session, {"reports": [report("extra", name="Extra")]}, base=2)
 
 
@@ -413,4 +414,4 @@ def test_excluir_categoria_ajustando_200_relatorios_salvos():
     elapsed = time.perf_counter() - started
     print(f"\n  excluir uma categoria e ajustar 200 relatórios: {elapsed * 1000:.0f} ms")
     assert _sql(session, DANGLING) == [(0,)]
-    assert elapsed < 2
+    assert elapsed < limite(2)

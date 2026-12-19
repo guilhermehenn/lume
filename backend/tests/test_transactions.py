@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import pytest
+from desempenho import limite
 from pydantic import ValidationError
 from test_vaults import PASSWORD, bank, category, inv, new_vault, state, tx
 
@@ -178,7 +179,7 @@ def test_excluir_20_mil_de_100_mil_de_uma_vez():
     elapsed = time.perf_counter() - started
     print(f"\n  excluir 20 mil de 100 mil: {elapsed * 1000:.0f} ms")
     assert _sql(session, "SELECT COUNT(*) FROM transactions") == [(80_000,)]
-    assert elapsed < 3
+    assert elapsed < limite(3)
 
 
 @pytest.fixture
@@ -525,6 +526,6 @@ def test_gravar_editar_e_excluir_num_cofre_com_100_mil_lancamentos():
             times[label].append(time.perf_counter() - began)
     for label, values in times.items():
         # Medido em ~5 ms; o limite folgado só pega uma volta a conferir o cofre inteiro.
-        assert statistics.median(values) < 0.1, (
+        assert statistics.median(values) < limite(0.1), (
             f"{label}: {statistics.median(values) * 1000:.1f} ms"
         )
