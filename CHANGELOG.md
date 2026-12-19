@@ -7,7 +7,12 @@ API mudam de um jeito incompatível, MENOR para funcionalidades novas, CORREÇÃ
 
 ## [Não lançado]
 
-## [1.5.14] - 2026-12-18
+### Alterado
+
+- Notas das versões na página de Releases com cada parágrafo numa linha só (antes, cada quebra
+  de linha do `CHANGELOG.md` aparecia na página).
+
+## [1.5.14] - 2026-12-19
 
 Formato do cofre: 5.
 

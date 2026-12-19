@@ -168,15 +168,12 @@ jobs:
             exit 1
           fi
 
+      # A seção da versão no CHANGELOG, com cada parágrafo e item numa linha só: na página de
+      # Releases, o GitHub mostra cada quebra de linha como quebra de verdade.
       - name: Notas da versão
         if: env.VERSAO != ''
         run: |
-          awk -v v="$VERSAO" '
-            $0 ~ "^## \\[" v "\\]" { found = 1; next }
-            found && /^## / { exit }
-            found && /^\[.*\]: / { exit }
-            found { print }
-          ' CHANGELOG.md > "$SAIDA/notes.md"
+          python3 .github/scripts/notas_da_versao.py "$VERSAO" CHANGELOG.md > "$SAIDA/notes.md"
           test -s "$SAIDA/notes.md"
 
       # Com a versão em branco, o artefato se chama lume-zip-de-teste: é o ZIP para conferir.

@@ -323,8 +323,9 @@ O Lume segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
    O selo de versão do README lê a última release do GitHub sozinho.
 
 2. No `CHANGELOG.md`, mova o que está em **Não lançado** para uma seção nova
-   `## [X.Y.Z] - AAAA-MM-DD` e atualize os links no fim do arquivo. As notas da release saem dessa
-   seção, inteira.
+   `## [X.Y.Z] - AAAA-MM-DD`, com a data em que a versão vai ser publicada, e atualize os links no
+   fim do arquivo. As notas da release saem dessa seção, inteira, com cada parágrafo e item numa
+   linha só (`.github/scripts/notas_da_versao.py`).
 3. Rode todas as suítes, como em [Testes](testes.md#antes-de-lançar-uma-versão) (inclusive E2E
    com `LUME_E2E_NOW` em datas difíceis).
 4. Abra um PR com essas mudanças (`chore: versão X.Y.Z`) e faça o merge depois do CI.
