@@ -30,15 +30,17 @@ const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationsh
 const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships'
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
-// Caracteres que precisam de troca no XML (controle inválido some; &, <, > e " viram entidades).
-const XML_SPECIAL = /[&<>"\u0000-\u0008\u000B\u000C\u000E-\u001F]/
-const XML_CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g
+// Caracteres que precisam de troca no XML: os que o XML não aceita somem (controle, U+FFFE, U+FFFF
+// e metade de um par de emoji); &, <, > e " viram entidades. Um U+FFFF colado numa observação
+// deixava a aba inteira inválida, e o Excel dizia que o arquivo estava corrompido.
+const XML_SPECIAL = /[&<>"\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
 
 function escapeXml(text: string): string {
   // A maioria dos textos não tem nada para trocar: sai sem passar pelas cinco substituições.
   if (!XML_SPECIAL.test(text)) return text
   return text
-    .replace(XML_CONTROL, '')
+    .replace(XML_INVALID, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -99,37 +101,51 @@ function cellXml(ref: string, value: XlsxCell, type: XlsxColumnType, bold: boole
   return `<c r="${ref}" t="inlineStr"${bold ? ` s="${STYLE.bold}"` : ''}><is><t xml:space="preserve">${text}</t></is></c>`
 }
 
-function sheetXml(sheet: XlsxSheet): string {
+/** Linhas por pedaço do XML de uma aba: entre um pedaço e outro, a tela pode desenhar. */
+const ROWS_PER_CHUNK = 5000
+
+/** O XML de uma aba em pedaços (cabeçalho, linhas de tantas em tantas, fim). */
+function* sheetChunks(sheet: XlsxSheet): Generator<string> {
   const cols = sheet.columns
     .map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width ?? 16}" customWidth="1"/>`)
     .join('')
   const header = sheet.columns
     .map((c, i) => `<c r="${columnLetter(i)}1" t="inlineStr" s="${STYLE.header}"><is><t xml:space="preserve">${escapeXml(c.header)}</t></is></c>`)
     .join('')
-  const rows: string[] = [`<row r="1">${header}</row>`]
-  const allRows = sheet.totalRow ? [...sheet.rows, sheet.totalRow] : sheet.rows
-  // Letras e tipos das colunas calculados uma vez (antes: a cada célula).
-  const letters = sheet.columns.map((_, i) => columnLetter(i))
-  const types = sheet.columns.map((c) => c.type ?? 'text')
-  allRows.forEach((row, r) => {
-    const bold = Boolean(sheet.totalRow) && r === allRows.length - 1
-    const line = r + 2
-    let cells = ''
-    for (let i = 0; i < letters.length; i++) cells += cellXml(`${letters[i]}${line}`, row[i], types[i], bold)
-    rows.push(`<row r="${line}">${cells}</row>`)
-  })
-  const lastCol = columnLetter(Math.max(0, sheet.columns.length - 1))
-  const lastRow = Math.max(1, sheet.rows.length + 1)
-  return (
+  yield (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
     `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
     `<cols>${cols}</cols>` +
-    `<sheetData>${rows.join('')}</sheetData>` +
-    (sheet.rows.length && !sheet.plain ? `<autoFilter ref="A1:${lastCol}${lastRow}"/>` : '') +
-    `</worksheet>`
+    `<sheetData><row r="1">${header}</row>`
   )
+  const allRows = sheet.totalRow ? [...sheet.rows, sheet.totalRow] : sheet.rows
+  // Letras e tipos das colunas calculados uma vez, e não a cada célula.
+  const letters = sheet.columns.map((_, i) => columnLetter(i))
+  const types = sheet.columns.map((c) => c.type ?? 'text')
+  for (let start = 0; start < allRows.length; start += ROWS_PER_CHUNK) {
+    let chunk = ''
+    for (let r = start; r < Math.min(allRows.length, start + ROWS_PER_CHUNK); r++) {
+      const row = allRows[r]
+      const bold = Boolean(sheet.totalRow) && r === allRows.length - 1
+      const line = r + 2
+      let cells = ''
+      for (let i = 0; i < letters.length; i++) cells += cellXml(`${letters[i]}${line}`, row[i], types[i], bold)
+      chunk += `<row r="${line}">${cells}</row>`
+    }
+    yield chunk
+  }
+  const lastCol = columnLetter(Math.max(0, sheet.columns.length - 1))
+  const lastRow = Math.max(1, sheet.rows.length + 1)
+  yield `</sheetData>` + (sheet.rows.length && !sheet.plain ? `<autoFilter ref="A1:${lastCol}${lastRow}"/>` : '') + `</worksheet>`
 }
+
+function sheetXml(sheet: XlsxSheet): string {
+  return [...sheetChunks(sheet)].join('')
+}
+
+/** Devolve a vez ao navegador (desenhar o carregando, responder a cliques). */
+const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 const STYLES_XML =
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -151,7 +167,15 @@ const STYLES_XML =
   `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
   `</styleSheet>`
 
+/** Planilha montada de uma vez (testes e planilhas pequenas). */
 export function buildXlsxZip(sheets: XlsxSheet[]): JSZip {
+  const zip = xlsxSkeleton(sheets)
+  sheets.forEach((sheet, i) => zip.file(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sheet)))
+  return zip
+}
+
+/** Tudo menos o conteúdo das abas. */
+function xlsxSkeleton(sheets: XlsxSheet[]): JSZip {
   if (sheets.length === 0) throw new Error('Planilha sem abas')
   const zip = new JSZip()
   const used = new Set<string>()
@@ -191,10 +215,22 @@ export function buildXlsxZip(sheets: XlsxSheet[]): JSZip {
       `</Relationships>`,
   )
   zip.file('xl/styles.xml', STYLES_XML)
-  sheets.forEach((sheet, i) => zip.file(`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sheet)))
   return zip
 }
 
+/**
+ * Planilha para baixar: o XML de cada aba sai em pedaços, devolvendo a vez ao navegador entre
+ * eles: com 100 mil lançamentos, montar tudo de uma vez pararia a tela por mais de 1 s.
+ */
 export async function buildXlsx(sheets: XlsxSheet[]): Promise<Blob> {
-  return buildXlsxZip(sheets).generateAsync({ type: 'blob', mimeType: XLSX_MIME, compression: 'DEFLATE' })
+  const zip = xlsxSkeleton(sheets)
+  for (const [i, sheet] of sheets.entries()) {
+    const parts: string[] = []
+    for (const chunk of sheetChunks(sheet)) {
+      parts.push(chunk)
+      await pause()
+    }
+    zip.file(`xl/worksheets/sheet${i + 1}.xml`, parts.join(''))
+  }
+  return zip.generateAsync({ type: 'blob', mimeType: XLSX_MIME, compression: 'DEFLATE' })
 }

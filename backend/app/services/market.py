@@ -8,9 +8,10 @@ Fontes:
 Falhas parciais não derrubam a resposta: o que não vier agora é completado com o último
 valor conhecido e marcado como desatualizado ("stale").
 
-Uma busca por vez: várias abas (ou o botão Atualizar apertado várias vezes) esperam a mesma
-resposta. Sem internet, a próxima tentativa só acontece depois de RETRY_AFTER_FAILURE_SECONDS;
-até lá, o último dado conhecido volta na hora, sem esperar o limite de tempo da rede.
+Uma busca por vez. Enquanto ela acontece, quem já tem um dado guardado recebe esse na hora; só a
+primeira vez, sem nada guardado, espera a resposta (várias abas esperam a mesma busca). Sem
+internet, a próxima tentativa só acontece depois de RETRY_AFTER_FAILURE_SECONDS; até lá, o último
+dado conhecido volta na hora, sem esperar o limite de tempo da rede.
 """
 
 from __future__ import annotations
@@ -164,37 +165,51 @@ def get_market(*, force: bool = False) -> dict[str, Any]:
     cached = _cache.get()
     if cached is not None and _cache.is_fresh() and not force:
         return cached
-    with _cache.lock:
-        # Quem esperou a busca de outra requisição já recebe o resultado dela.
-        cached = _cache.get()
-        if cached is not None and _cache.is_fresh() and not force:
-            return cached
-        wait = MIN_FORCED_REFRESH_SECONDS if force else RETRY_AFTER_FAILURE_SECONDS
-        if _cache.since_attempt() < wait:
-            return (
-                cached
-                if cached is not None and _cache.is_fresh()
-                else _offline(cached, _cache.last_errors)
-            )
-        _cache.mark_attempt()
-        quotes, indicators, errors = _collect()
-        _cache.last_errors = errors
-        if errors:
-            log.info("Mercado com falhas parciais: %s", "; ".join(errors))
-        if not quotes and not indicators:
-            return _offline(cached, errors)
+    # Busca em andamento noutra requisição: quem já tem um dado guardado recebe esse na hora, sem
+    # esperar a rede nem a busca da outra aba. Só a primeira vez, sem nada guardado, espera a
+    # resposta.
+    if cached is not None and not _cache.lock.acquire(blocking=False):
+        return cached
+    if cached is None:
+        _cache.lock.acquire()
+    try:
+        return _refresh(force)
+    finally:
+        _cache.lock.release()
 
-        previous = cached or {"quotes": [], "indicators": []}
-        result = {
-            "updated_at": _now_iso(),
-            "stale": bool(errors),
-            "quotes": _merge(quotes, previous.get("quotes", [])),
-            "indicators": _merge(indicators, previous.get("indicators", [])),
-            "sources": SOURCES,
-            "errors": errors,
-        }
-        _cache.set(result)
-        return result
+
+def _refresh(force: bool) -> dict[str, Any]:
+    """Com a trava: confere de novo o guardado e, se for a hora, busca nas fontes."""
+    # Quem esperou a busca de outra requisição já recebe o resultado dela.
+    cached = _cache.get()
+    if cached is not None and _cache.is_fresh() and not force:
+        return cached
+    wait = MIN_FORCED_REFRESH_SECONDS if force else RETRY_AFTER_FAILURE_SECONDS
+    if _cache.since_attempt() < wait:
+        return (
+            cached
+            if cached is not None and _cache.is_fresh()
+            else _offline(cached, _cache.last_errors)
+        )
+    _cache.mark_attempt()
+    quotes, indicators, errors = _collect()
+    _cache.last_errors = errors
+    if errors:
+        log.info("Mercado com falhas parciais: %s", "; ".join(errors))
+    if not quotes and not indicators:
+        return _offline(cached, errors)
+
+    previous = cached or {"quotes": [], "indicators": []}
+    result = {
+        "updated_at": _now_iso(),
+        "stale": bool(errors),
+        "quotes": _merge(quotes, previous.get("quotes", [])),
+        "indicators": _merge(indicators, previous.get("indicators", [])),
+        "sources": SOURCES,
+        "errors": errors,
+    }
+    _cache.set(result)
+    return result
 
 
 def reset_cache() -> None:

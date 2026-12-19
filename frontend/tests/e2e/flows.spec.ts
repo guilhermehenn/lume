@@ -1,4 +1,4 @@
-import { brl, expect, mockApi, PASSWORD, pretendNoVaults, skipOnboarding, test, YEAR } from './fixtures'
+import { brl, expect, mockApi, PASSWORD, pretendNoVaults, skipOnboarding, SLOW_CRYPTO, test, YEAR } from './fixtures'
 
 test.describe('primeiro acesso e Início', () => {
   test('primeiro uso: criar cofre, depois banco principal e saldo inicial', async ({ page }) => {
@@ -13,8 +13,8 @@ test.describe('primeiro acesso e Início', () => {
     await page.getByRole('button', { name: 'Continuar' }).click()
     await expect(page.getByText('Informe seu nome.')).toBeVisible()
     await expect(page.getByText('Digite um e-mail válido.')).toBeVisible()
-    await page.getByLabel('Nome', { exact: true }).fill('Guilherme')
-    await page.getByLabel('Sobrenome').fill('Henn')
+    await page.getByLabel('Nome', { exact: true }).fill('Maria')
+    await page.getByLabel('Sobrenome').fill('Souza')
     // Erro de digitação no domínio: o Lume sugere o certo
     await page.getByLabel('E-mail').fill(`novo-${Date.now()}@gmial.com`)
     await page.getByRole('button', { name: /Você quis dizer .*@gmail\.com\?/ }).click()
@@ -38,7 +38,7 @@ test.describe('primeiro acesso e Início', () => {
     await page.getByRole('button', { name: 'Criar cofre' }).click()
 
     // Código de recuperação: aparece uma vez e só dá para seguir depois de confirmar que guardou
-    await expect(page.getByRole('heading', { name: 'Guarde seu código de recuperação' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Guarde seu código de recuperação' })).toBeVisible(SLOW_CRYPTO)
     await expect(page.locator('#recovery-code')).toHaveText(/^[0-9A-Z]{5}(-[0-9A-Z]{5}){3}$/)
     const enter = page.getByRole('button', { name: 'Entrar no cofre' })
     await expect(enter).toBeDisabled()
@@ -56,14 +56,14 @@ test.describe('primeiro acesso e Início', () => {
     await page.keyboard.type('150000')
     await expect(sheet.locator('#onb-balance')).toHaveValue(brl('R$ 1.500,00'))
     await sheet.getByRole('button', { name: 'Começar' }).click()
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Guilherme')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Maria')
     const balances = page.locator('section', { hasText: 'Saldo nos bancos' })
     await expect(balances.getByText('Itaú')).toBeVisible()
     await expect(balances.getByText('R$ 1.500,00').first()).toBeVisible()
     await expect(page.getByText('Salvo no cofre')).toBeVisible()
     // Recarregar continua no cofre, e as boas-vindas não voltam
     await page.reload()
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Guilherme')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Maria')
     await expect(page.getByText('Boas-vindas ao Lume')).toHaveCount(0)
     await expect(balances.getByText('R$ 1.500,00').first()).toBeVisible()
   })

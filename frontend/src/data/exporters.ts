@@ -1,11 +1,12 @@
 // Arquivos para o contador: pacote .xlsx do ano, CSVs e linhas do relatório anual.
-// Funções puras (recebem o estado e um contexto de tradução), testadas em tests/unit/exporters.test.ts.
+// Funções puras (recebem o estado e um contexto de tradução), testadas em tests/unit/export.test.ts.
 
 import { csvDecimal, csvQuantity, toCsv, type CsvCell } from '../lib/csv'
 import { inRange, toISODate, yearRange, type ISODate, type MonthKey } from '../lib/dates'
 import type { XlsxCell, XlsxSheet } from '../lib/xlsx'
 import { INVESTMENT_TYPE_MAP, irpfCode, positionKey } from './investments'
 import { bankBalances, categoryTotals, investmentPositions, type PeriodSummary } from './selectors'
+import { transferType } from './transfers'
 import type { Bank, Category, DataState, EarningKind, ID, Investment, Transaction } from './types'
 
 export interface ExportContext {
@@ -48,6 +49,20 @@ export function yearCounts(state: DataState, now = new Date()): Map<number, Year
   return new Map([...counts].sort((a, b) => b[0] - a[0]))
 }
 
+/**
+ * Lançamentos e operações do ano com data depois de hoje (agendados). Num ano que ainda não
+ * terminou, eles entram nas planilhas e no relatório como se já tivessem acontecido: a tela, o
+ * Leia-me e o relatório dizem quantos são.
+ */
+export function scheduledCount(state: DataState, year: number, today: ISODate): number {
+  if (`${year}-12-31` <= today) return 0
+  const prefix = `${year}-`
+  let count = 0
+  for (const x of state.transactions) if (x.date > today && x.date.startsWith(prefix)) count++
+  for (const x of state.investments) if (x.date > today && x.date.startsWith(prefix)) count++
+  return count
+}
+
 export function availableYears(state: DataState, now = new Date()): number[] {
   return [...yearCounts(state, now).keys()]
 }
@@ -63,8 +78,7 @@ export function defaultTaxYear(years: number[], today: ISODate): number {
 
 // ---------------------------------------------------------------- consultas
 
-/** Bancos e categorias por id, montados uma vez por arquivo (antes: um mapa novo e uma busca na
- *  lista inteira a cada linha). */
+/** Bancos e categorias por id, montados uma vez por arquivo, e não a cada linha. */
 interface Lookups {
   bank: (id: ID) => Bank | undefined
   category: (id: ID) => Category | undefined
@@ -116,7 +130,9 @@ function investmentRow(inv: Investment, ctx: ExportContext, look: Lookups) {
     indexer: inv.indexer ? ctx.t(`indexers.${inv.indexer}`) : '',
     rate: inv.rate ?? '',
     maturity: inv.maturity ?? '',
-    earningKind: inv.earningKind ? ctx.t(`earningKinds.${inv.earningKind}`) : '',
+    // Rendimento sem tipo (de um backup antigo) aparece como "Outro", como no relatório anual, que
+    // já o somava em "Outro"; antes, a planilha e o CSV deixavam o tipo em branco.
+    earningKind: inv.operation === 'earning' ? ctx.t(`earningKinds.${inv.earningKind ?? 'other'}`) : '',
     taxWithheld: inv.taxWithheld,
     group: code?.group ?? '',
     code: code?.code ?? '',
@@ -145,16 +161,38 @@ export interface YearPosition {
   realized: number
 }
 
+/**
+ * CNPJ de cada posição numa data: o da última operação até ela, pela data (e não pela ordem em que foi
+ * gravada); sem nenhuma até lá, o primeiro informado depois. Antes valia o da operação gravada por
+ * último, de qualquer ano: um CNPJ novo de 2027 aparecia na posição de 31/12/2026.
+ */
+function cnpjAt(state: DataState): (key: string, date: ISODate) => string {
+  const byKey = new Map<string, { date: ISODate; cnpj: string }[]>()
+  for (const inv of sortByDate(state.investments)) {
+    if (!inv.issuerCnpj) continue
+    const key = positionKey(inv)
+    const list = byKey.get(key) ?? []
+    list.push({ date: inv.date, cnpj: inv.issuerCnpj })
+    byKey.set(key, list)
+  }
+  return (key, date) => {
+    let found = ''
+    for (const x of byKey.get(key) ?? []) {
+      if (x.date > date) return found || x.cnpj
+      found = x.cnpj
+    }
+    return found
+  }
+}
+
 /** Posição de cada ativo em 31/12 do ano e do ano anterior (custo de aquisição), como na ficha Bens e Direitos. */
 export function yearPositions(state: DataState, year: number, ctx: ExportContext): YearPosition[] {
   const previous = new Map(investmentPositions(state, `${year - 1}-12-31`).map((p) => [p.key, p]))
   const current = investmentPositions(state, `${year}-12-31`)
   const { from, to } = yearRange(year)
   const earnings = new Map<string, { total: number; tax: number }>()
-  // CNPJ mais recente de cada posição, numa passada (antes: uma busca na lista inteira por posição).
-  const cnpjs = new Map<string, string>()
+  const cnpjOf = cnpjAt(state)
   for (const inv of state.investments) {
-    if (inv.issuerCnpj) cnpjs.set(positionKey(inv), inv.issuerCnpj)
     if (inv.operation !== 'earning' || !inRange(inv.date, from, to)) continue
     const key = positionKey(inv)
     const e = earnings.get(key) ?? { total: 0, tax: 0 }
@@ -169,7 +207,7 @@ export function yearPositions(state: DataState, year: number, ctx: ExportContext
     const e = earnings.get(p.key)
     if (p.cost <= 0 && (prev?.cost ?? 0) <= 0 && !e && p.realized === (prev?.realized ?? 0)) continue
     const code = irpfCode(p.last)
-    const cnpj = cnpjs.get(p.key) ?? ''
+    const cnpj = cnpjOf(p.key, to)
     rows.push({
       key: p.key,
       type: p.type,
@@ -202,13 +240,17 @@ export function accountantSheets(state: DataState, year: number, ctx: ExportCont
   const invs = sortByDate(state.investments.filter((x) => inRange(x.date, from, to)))
   const look = lookups(state)
 
+  const today = toISODate(ctx.now)
+  const scheduled = scheduledCount(state, year, today)
   const readme: XlsxSheet = {
     name: t('export.sheets.readme'),
     plain: true,
-    columns: [{ header: t('export.readme.title', { year }), width: 110 }],
+    // Ano-calendário e ano da declaração por extenso: os dados de 2026 são declarados em 2027.
+    columns: [{ header: t('export.readme.title', { year, next: String(year + 1) }), width: 110 }],
     rows: [
-      [t('export.readme.generated', { date: ctx.csvDate(toISODate(ctx.now)) })],
+      [t('export.readme.generated', { date: ctx.csvDate(today) })],
       ...(ctx.ownerName ? [[t('export.readme.owner', { name: ctx.ownerName })]] : []),
+      ...(scheduled ? [[t('export.scheduledNote', { count: scheduled, date: ctx.csvDate(today) })]] : []),
       [''],
       [t('export.readme.line1', { currency: ctx.currencyName })],
       [t('export.readme.line2')],
@@ -268,6 +310,32 @@ export function accountantSheets(state: DataState, year: number, ctx: ExportCont
     ]),
   }
 
+  // Transferências entre as próprias contas (saques, depósitos): não são despesa nem receita, mas
+  // explicam o saldo de cada banco. A aba só aparece quando há alguma no ano.
+  const trs = sortByDate((state.transfers ?? []).filter((x) => inRange(x.date, from, to)))
+  const banksOf = new Map(state.banks.map((b) => [b.id, b]))
+  const transfersSheet: XlsxSheet | null = trs.length
+    ? {
+        name: t('export.sheets.transfers'),
+        columns: [
+          { header: c('date'), type: 'date', width: 12 },
+          { header: c('kind'), width: 15 },
+          { header: c('fromBank'), width: 20 },
+          { header: c('toBank'), width: 20 },
+          { header: c('amount'), type: 'money', width: 14 },
+          { header: c('note'), width: 36 },
+        ],
+        rows: trs.map((r) => [
+          r.date,
+          t(`transfers.types.${transferType(r, banksOf)}`),
+          look.bank(r.fromBankId)?.name ?? '',
+          look.bank(r.toBankId)?.name ?? '',
+          r.amount,
+          r.note ?? '',
+        ]),
+      }
+    : null
+
   const pos = yearPositions(state, year, ctx)
   const positions: XlsxSheet = {
     name: t('export.sheets.positions'),
@@ -297,6 +365,9 @@ export function accountantSheets(state: DataState, year: number, ctx: ExportCont
   }
 
   const earningInvs = invs.filter((i) => i.operation === 'earning')
+  // O rendimento lançado sem repetir o CNPJ da compra leva o da posição na data dele, como na Posição
+  // 31-12 (antes, a aba Rendimentos ficava sem ele).
+  const cnpjOf = cnpjAt(state)
   const earnings: XlsxSheet = {
     name: t('export.sheets.earnings'),
     columns: [
@@ -312,14 +383,14 @@ export function accountantSheets(state: DataState, year: number, ctx: ExportCont
     ],
     rows: earningInvs.map((inv) => {
       const r = investmentRow(inv, ctx, look)
-      return [r.date, r.earningKind, r.asset, r.type, r.bank, r.cnpj, r.amount, r.taxWithheld, r.tax]
+      return [r.date, r.earningKind, r.asset, r.type, r.bank, r.cnpj || cnpjOf(positionKey(inv), inv.date), r.amount, r.taxWithheld, r.tax]
     }),
     totalRow: earningInvs.length
       ? [c('total'), '', '', '', '', '', earningInvs.reduce((s, i) => s + i.amount, 0), earningInvs.reduce((s, i) => s + (i.taxWithheld ?? 0), 0), '']
       : undefined,
   }
 
-  // Os 12 meses e o total do ano numa passada (antes: 13 passadas pela lista inteira).
+  // Os 12 meses e o total do ano numa passada só.
   const { months: monthRows, total } = yearTotals(state, year)
   const monthly: XlsxSheet = {
     name: t('export.sheets.monthly'),
@@ -341,7 +412,9 @@ export function accountantSheets(state: DataState, year: number, ctx: ExportCont
     const groups = categoryTotals(state, kind, from, to)
     const kindTotal = groups.reduce((s, g) => s + g.total, 0)
     for (const g of groups) {
-      categoryRows.push([t(`kinds.${kind}`), ctx.categoryName(look.category(g.key)), g.total, g.count, kindTotal ? Math.round((g.total / kindTotal) * 10000) / 100 : 0])
+      // O percentual vai exato para a célula; a planilha mostra com duas casas. Arredondado antes, três
+      // categorias iguais somavam 99,99%, e uma de R$ 0,01 ficava com 0,00%.
+      categoryRows.push([t(`kinds.${kind}`), ctx.categoryName(look.category(g.key)), g.total, g.count, kindTotal ? (g.total / kindTotal) * 100 : 0])
     }
   }
   const categories: XlsxSheet = {
@@ -358,10 +431,11 @@ export function accountantSheets(state: DataState, year: number, ctx: ExportCont
 
   const balancesStart = bankBalances(state, `${year - 1}-12-31`)
   const balancesEnd = bankBalances(state, to)
-  // Bancos com algum lançamento ou operação, numa passada (antes: duas buscas na lista inteira por banco).
+  // Bancos com algum lançamento ou operação, numa passada só.
   const usedIds = new Set<ID>()
   for (const x of state.transactions) usedIds.add(x.bankId)
   for (const x of state.investments) usedIds.add(x.bankId)
+  for (const x of state.transfers ?? []) usedIds.add(x.fromBankId).add(x.toBankId)
   const usedBanks = state.banks.filter((b) => b.initialBalance !== 0 || usedIds.has(b.id))
   const banks: XlsxSheet = {
     name: t('export.sheets.banks'),
@@ -376,7 +450,7 @@ export function accountantSheets(state: DataState, year: number, ctx: ExportCont
     rows: usedBanks.map((b) => [b.name, b.code ?? '', t(`bankKinds.${b.kind}`), b.initialBalance, balancesStart.get(b.id) ?? 0, balancesEnd.get(b.id) ?? 0]),
   }
 
-  return [readme, positions, earnings, transactions, investments, monthly, categories, banks]
+  return [readme, positions, earnings, transactions, investments, ...(transfersSheet ? [transfersSheet] : []), monthly, categories, banks]
 }
 
 function sum(rows: YearPosition[], key: 'costPrevious' | 'costCurrent' | 'earnings' | 'taxWithheld' | 'realized'): number {

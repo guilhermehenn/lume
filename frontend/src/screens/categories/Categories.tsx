@@ -12,14 +12,18 @@ import { categoriesByName, categoryTotals, categoryUsageCounts } from '../../dat
 import { useData } from '../../data/store'
 import type { Category, Kind } from '../../data/types'
 import { useI18n } from '../../i18n'
-import { Amount, CategoryIcon } from '../../ui/display'
+import { Amount, CategoryIcon, nameMinWidth } from '../../ui/display'
 import { Button, Card, EmptyState, PageHeader, Segmented } from '../../ui/primitives'
 import { CategorySheet } from './CategorySheet'
 import { DeleteCategoryDialog } from './DeleteCategoryDialog'
 
+/** Número de cada abertura da folha (o relógio pode estar parado, então não serve de chave). */
+let seq = 0
+const nextSeq = () => ++seq
+
 const menuPanel =
-  'glass z-[70] min-w-52 rounded-xl p-1 shadow-[0_16px_48px_rgba(0,0,0,0.35)] ring-1 ring-sep/60 [--anchor-gap:6px] origin-top-right transition duration-200 ease-apple outline-none data-closed:scale-95 data-closed:opacity-0'
-const menuItem = 'flex w-full items-center gap-3 rounded-[9px] px-3 py-2 text-[15px] data-focus:bg-accent data-focus:text-white'
+  'bg-popover z-[70] min-w-52 rounded-xl p-1 shadow-popover ring-1 ring-sep/60 [--anchor-gap:6px] origin-top-right transition duration-200 ease-apple outline-none data-closed:scale-95 data-closed:opacity-0 data-[anchor^=top]:origin-bottom-right'
+const menuItem = 'flex w-full items-center gap-3 rounded-[9px] px-3 py-2 text-[15px] data-focus:bg-fill'
 
 export function Categories() {
   const data = useData()
@@ -42,7 +46,7 @@ export function Categories() {
     return new Map(categoryTotals(data, kind, from, to).map((g) => [g.key, g.total]))
   }, [data, kind, month])
   const list = useMemo(() => categoriesByName(data.categories, kind, i18n.categoryName, i18n.locale), [data.categories, kind, i18n])
-  const create = () => setEditing({ seq: Date.now() })
+  const create = () => setEditing({ seq: nextSeq() })
 
   return (
     <div>
@@ -80,18 +84,20 @@ export function Categories() {
           />
         </Card>
       ) : (
-        // grid-cols-1: no celular, um nome longo não alarga a coluna além da tela.
-        <ul key={kind} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={kind === 'income' ? t('kinds.incomes') : t('kinds.expenses')}>
-          {list.map(({ category, name }, i) => (
+        // grid-cols-1: no celular, um nome longo não alarga a coluna além da tela. Três colunas só a
+        // partir de 1440 px: entre 1280 e 1440 os cartões ficavam estreitos e, com um total comum no
+        // mês (R$ 1.234,56), o nome quebrava no meio da palavra ("Assinatur/as").
+        <ul key={kind} className="grid grid-cols-1 gap-3 sm:grid-cols-2 min-[90rem]:grid-cols-3" aria-label={kind === 'income' ? t('kinds.incomes') : t('kinds.expenses')}>
+          {list.map(({ category, name }) => (
             <CategoryCard
               key={category.id}
               category={category}
               name={name}
-              index={i}
               count={usage.get(category.id) ?? 0}
               monthTotal={monthTotals.get(category.id) ?? 0}
               monthLabel={i18n.monthShort(month)}
-              onEdit={() => setEditing({ category, seq: Date.now() })}
+              monthName={i18n.month(month)}
+              onEdit={() => setEditing({ category, seq: nextSeq() })}
               onDelete={() => setDeleting(category)}
             />
           ))}
@@ -104,7 +110,8 @@ export function Categories() {
           category={editing.category}
           count={editing.category ? (usage.get(editing.category.id) ?? 0) : 0}
           defaultKind={kind}
-          onClose={() => setEditing(null)}
+          // Fecha só esta folha: outra aberta logo depois de salvar (antes do fim da animação) continua aberta.
+          onClose={() => setEditing((e) => (e?.seq === editing.seq ? null : e))}
           onDelete={(c) => setDeleting(c)}
         />
       )}
@@ -113,6 +120,7 @@ export function Categories() {
         count={deleting ? (usage.get(deleting.id) ?? 0) : 0}
         onClose={() => setDeleting(null)}
         onDeleted={() => setEditing(null)}
+        fromSheet={Boolean(deleting && editing?.category?.id === deleting.id)}
       />
     </div>
   )
@@ -121,47 +129,62 @@ export function Categories() {
 function CategoryCard({
   category,
   name,
-  index,
   count,
   monthTotal,
   monthLabel,
+  monthName,
   onEdit,
   onDelete,
 }: {
   category: Category
   name: string
-  index: number
   count: number
   monthTotal: number
   monthLabel: string
+  /** Mês por extenso, para o leitor de tela ("Total de novembro de 2026:"). */
+  monthName: string
   onEdit: () => void
   onDelete: () => void
 }) {
   const { t } = useI18n()
+  const usageText = count ? t('categories.usage', { count }) : t('categories.noUsage')
+  // O nome vai para duas linhas antes de o total descer; a linha de baixo (o uso, numa linha só)
+  // também conta: "2 lançamentos" não vira "2 lança…".
+  const minWidth = Math.max(nameMinWidth(name, 15.5, 0), nameMinWidth(usageText, 13))
   return (
     <li
-      className="fx-rise flex items-center gap-1 rounded-2xl bg-surface pr-2 shadow-card ring-1 ring-sep/40 transition-[transform,box-shadow] duration-200 ease-apple hover:-translate-y-0.5 hover:shadow-[0_14px_36px_rgba(0,0,0,0.28)]"
-      style={{ animationDelay: `${Math.min(index, 18) * 22}ms` }}
+      className="fx-rise flex items-center gap-1 rounded-2xl bg-surface pr-2 shadow-card ring-1 ring-sep/40 transition-colors duration-150 hover:ring-sep"
     >
-      <button type="button" onClick={onEdit} className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-3.5 text-left active:scale-[0.98]">
+      {/* O nome pede a largura que o deixa inteiro em até duas linhas: se o total do mês não deixa,
+          o total desce para a linha de baixo. Antes, a 320 px, com R$ 1.234,56, o nome quebrava no
+          meio da palavra ("Assinat/uras") e o uso virava "2 lança…"; no teto, o nome ficava com uma
+          letra por linha. Nunca mais que o espaço ao lado do ícone (48 px e o espaço de 12 px). */}
+      <button type="button" onClick={onEdit} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl p-3.5 text-left active:scale-[0.98]">
         <CategoryIcon icon={category.icon} color={category.color} size="lg" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15.5px] font-medium" title={name}>
+        <span className="min-w-0 flex-1" style={{ minWidth: `min(100% - 3.75rem, ${minWidth}px)` }}>
+          {/* Até duas linhas, para "Restaurantes e delivery" não virar "Restaurantes e d…"; um nome
+              que não cabe nelas termina em "…" e aparece inteiro com o mouse em cima. Sem "block":
+              ele anulava o corte em duas linhas, e um nome de 60 caracteres ocupava quatro. */}
+          <span className="line-clamp-2 text-[15.5px] font-medium break-words" title={name}>
             {name}
           </span>
-          <span className="block truncate text-[13px] text-label-2">{count ? t('categories.usage', { count }) : t('categories.noUsage')}</span>
+          <span className="block truncate text-[13px] text-label-2">{usageText}</span>
         </span>
         {monthTotal > 0 && (
-          <span className="shrink-0 text-right">
-            <span className="block text-[12px] text-label-3 capitalize">{monthLabel}</span>
+          <span className="ml-auto shrink-0 text-right">
+            <span className="block text-[12px] text-label-2 capitalize" aria-hidden>
+              {monthLabel}
+            </span>
+            <span className="sr-only">{t('categories.monthTotal', { month: monthName })} </span>
             <Amount cents={monthTotal} className="text-[14px] font-semibold" />
           </span>
         )}
       </button>
       <Menu>
         <MenuButton
-          className="grid size-8 shrink-0 place-items-center rounded-full text-label-3 transition-colors hover:bg-fill hover:text-label data-open:bg-fill"
-          aria-label={t('common.more')}
+          className="grid size-8 shrink-0 place-items-center rounded-full text-label-2 transition-colors hover:bg-fill hover:text-label data-open:bg-fill"
+          // Com o nome: na lista de botões do leitor de tela, cada "Mais opções" diz de qual é.
+          aria-label={t('categories.moreFor', { name })}
         >
           <LuEllipsis className="size-4" aria-hidden />
         </MenuButton>
@@ -185,7 +208,7 @@ function CategoryCard({
             </MenuItem>
           )}
           <MenuItem>
-            <button type="button" className={cn(menuItem, 'text-expense data-focus:bg-expense')} onClick={onDelete}>
+            <button type="button" className={cn(menuItem, 'text-expense data-focus:bg-expense/15')} onClick={onDelete}>
               <LuTrash2 className="size-4" aria-hidden />
               {t('common.delete')}
             </button>

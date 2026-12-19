@@ -5,13 +5,14 @@ import { useMemo } from 'react'
 import { LuInfo } from 'react-icons/lu'
 import { INVESTMENT_TYPE_MAP, INVESTMENT_TYPES, irpfCode, positionKey, type InvestmentField } from '../../data/investments'
 import { LIMITS, resolveAsset } from '../../data/model'
-import { heldQuantity } from '../../data/selectors'
+import { heldPosition } from '../../data/selectors'
 import type { CryptoClass, DataState, EarningKind, FundClass, Indexer, PensionPlan, TreasuryTitle } from '../../data/types'
 import { useI18n } from '../../i18n'
-import { CategoryIcon } from '../../ui/display'
+import { isEntryDate } from '../../lib/dates'
+import { CategoryIcon, MASK, useHidden } from '../../ui/display'
 import { Icon } from '../../ui/icons'
 import { Autocomplete, CnpjField, DateField, DecimalField, MoneyField, Select, type SelectOption } from '../../ui/inputs'
-import { Badge, Button, Group, Row, Segmented, Switch, TextField } from '../../ui/primitives'
+import { Badge, Button, describedBy, Group, Row, Segmented, Switch, TextField } from '../../ui/primitives'
 import { computedTotal, type InvForm } from './investmentForm'
 import { EntryDateRow } from './EntryDateRow'
 
@@ -43,6 +44,11 @@ export function InvestmentFields({
 }) {
   const i18n = useI18n()
   const { t } = i18n
+  const hidden = useHidden()
+  // Com "Ocultar valores", o que vem do cofre (quanto havia em carteira) e a conta da quantidade
+  // pelo preço somem, como nas outras folhas. O valor que a pessoa digita continua à vista.
+  const money = (cents: number) => (hidden ? MASK : i18n.money(cents))
+  const quantity = (value: number) => (hidden ? MASK : i18n.number(value, 8))
   const meta = INVESTMENT_TYPE_MAP[form.type]
   const earning = form.operation === 'earning'
   const has = (field: InvestmentField) => meta.fields.includes(field) && !(earning && (field === 'quantity' || field === 'unitPrice' || field === 'fees'))
@@ -59,19 +65,29 @@ export function InvestmentFields({
     return [...set].sort()
   }, [data.investments, form.type])
 
-  // Venda de ativo com quantidade: quanto havia em carteira na data (sem a própria operação).
-  const held = useMemo(() => {
-    if (form.operation !== 'redemption' || !meta.quantityBased || !form.bankId) return null
-    const bank = data.banks.find((b) => b.id === form.bankId)
-    const asset = resolveAsset({ ...form, asset: form.asset ?? '' }, bank?.name ?? '')
+  // Resgate: o que havia em carteira na data (sem a própria operação).
+  // Só refeito quando muda o ativo, a data ou a operação: digitar a quantidade ou o preço não
+  // percorre de novo as operações do cofre a cada tecla.
+  const { operation, type, bankId, asset: typedAsset, treasuryTitle, maturity, issuer, plan } = form
+  const position = useMemo(() => {
+    if (operation !== 'redemption' || !bankId) return null
+    const bank = data.banks.find((b) => b.id === bankId)
+    // Vencimento pela metade (digitando) conta como sem vencimento, como antes: o texto não vira nome de título.
+    const asset = resolveAsset({ type, asset: typedAsset ?? '', treasuryTitle, maturity: isEntryDate(maturity) ? maturity : '', issuer, plan }, bank?.name ?? '')
     if (!asset) return null
-    return heldQuantity(data, positionKey({ type: form.type, asset, bankId: form.bankId }), date, editingId)
-  }, [data, form, meta.quantityBased, date, editingId])
+    return heldPosition(data, positionKey({ type, asset, bankId }), isEntryDate(date) ? date : '', editingId) ?? null
+  }, [data, operation, type, bankId, typedAsset, treasuryTitle, maturity, issuer, plan, date, editingId])
+  // A quantidade, nos tipos por quantidade (sempre) e nos fundos com as cotas anotadas. Nos
+  // outros, o custo: no resgate de um CDB, o que passar dele é ganho.
+  const held =
+    form.operation !== 'redemption' ? null : meta.quantityBased ? (position?.quantity ?? 0) : position?.averagePrice != null ? position.quantity : null
+  const heldCost = form.operation === 'redemption' && held === null && position && position.cost > 0 ? position.cost : null
   const oversold = held !== null && form.quantity !== undefined && form.quantity > held
   const heldHint =
     held === null ? undefined : (
-      <span className={oversold ? 'font-medium text-warn' : undefined}>
-        {oversold ? t('form.heldExceeded', { quantity: i18n.number(held, 8) }) : t('form.held', { quantity: i18n.number(held, 8) })}
+      // role=status: o aviso de que passou do que havia é lido assim que aparece.
+      <span role="status" className={oversold ? 'font-medium text-warn' : undefined}>
+        {oversold ? t('form.heldExceeded', { quantity: quantity(held) }) : t('form.held', { quantity: quantity(held) })}
       </span>
     )
 
@@ -80,6 +96,8 @@ export function InvestmentFields({
   const cnpjLabel = form.type === 'pension' ? t('form.cnpjInsurer') : ['fund', 'fii', 'fiagro'].includes(form.type) ? t('form.cnpjFund') : t('form.cnpjIssuer')
   const quantityLabel = form.type === 'gold' ? t('form.quantityGrams') : form.type === 'fund' ? t('form.quantityShares') : t('form.quantity')
   const err = (field: string) => errors[field]
+  /** O erro (ou a dica) da linha, lido pelo leitor de tela junto com o campo. */
+  const described = (id: string, field: string, hint?: unknown) => describedBy(id, { error: err(field), hint })['aria-describedby']
 
   return (
     <>
@@ -87,8 +105,22 @@ export function InvestmentFields({
         <Row label={t('form.investmentType')} htmlFor="inv-type">
           <Select id="inv-type" label={t('form.investmentType')} value={form.type} options={typeOptions} placeholder={t('form.morePlaceholder')} onChange={(v) => set('type', v)} />
         </Row>
-        <Row label={t('form.institution')} htmlFor="inv-bank" error={err('bankId')}>
-          <Select id="inv-bank" label={t('form.institution')} value={form.bankId} options={banks} placeholder={t('form.morePlaceholder')} onChange={(v) => set('bankId', v)} />
+        <Row
+          label={t('form.institution')}
+          htmlFor="inv-bank"
+          error={err('bankId')}
+          hint={heldCost === null ? undefined : t('form.heldCost', { value: money(heldCost) })}
+        >
+          <Select
+            id="inv-bank"
+            label={t('form.institution')}
+            value={form.bankId}
+            options={banks}
+            placeholder={t('form.morePlaceholder')}
+            invalid={Boolean(err('bankId'))}
+            aria-describedby={described('inv-bank', 'bankId', heldCost !== null)}
+            onChange={(v) => set('bankId', v)}
+          />
         </Row>
         <EntryDateRow id="inv-date" value={date} onChange={setDate} error={err('date')} />
       </Group>
@@ -102,6 +134,7 @@ export function InvestmentFields({
                 label={t('form.treasuryTitle')}
                 value={form.treasuryTitle}
                 invalid={Boolean(err('treasuryTitle'))}
+                aria-describedby={described('inv-treasury', 'treasuryTitle')}
                 options={(['selic', 'ipca', 'prefixed', 'renda', 'educa'] as TreasuryTitle[]).map((x) => ({ value: x, label: t(`treasuryTitles.${x}`) }))}
                 placeholder={t('form.morePlaceholder')}
                 onChange={(v) => set('treasuryTitle', v)}
@@ -119,6 +152,7 @@ export function InvestmentFields({
                 maxLength={LIMITS.asset}
                 uppercase={meta.assetLabel === 'ticker' || meta.assetLabel === 'crypto'}
                 invalid={Boolean(err('asset'))}
+                aria-describedby={described('inv-asset', 'asset')}
               />
             </Row>
           )}
@@ -129,7 +163,13 @@ export function InvestmentFields({
           )}
           {has('issuerCnpj') && (
             <Row label={cnpjLabel} htmlFor="inv-cnpj" error={err('issuerCnpj')}>
-              <CnpjField id="inv-cnpj" value={form.issuerCnpj} invalid={Boolean(err('issuerCnpj'))} onChange={(v) => set('issuerCnpj', v)} />
+              <CnpjField
+                id="inv-cnpj"
+                value={form.issuerCnpj}
+                invalid={Boolean(err('issuerCnpj'))}
+                aria-describedby={described('inv-cnpj', 'issuerCnpj')}
+                onChange={(v) => set('issuerCnpj', v)}
+              />
             </Row>
           )}
           {has('indexer') && (
@@ -151,7 +191,14 @@ export function InvestmentFields({
           )}
           {has('maturity') && (
             <Row label={t('form.maturity')} htmlFor="inv-maturity" error={err('maturity')}>
-              <DateField id="inv-maturity" value={form.maturity} onChange={(v) => set('maturity', v)} />
+              <DateField
+                id="inv-maturity"
+                label={t('form.maturity')}
+                value={form.maturity}
+                invalid={Boolean(err('maturity'))}
+                aria-describedby={described('inv-maturity', 'maturity')}
+                onChange={(v) => set('maturity', v)}
+              />
             </Row>
           )}
           {has('fundClass') && (
@@ -196,6 +243,8 @@ export function InvestmentFields({
                 id="inv-qty"
                 value={form.quantity}
                 invalid={Boolean(err('quantity'))}
+                aria-describedby={described('inv-qty', 'quantity', held !== null)}
+                max={LIMITS.maxQuantity}
                 onChange={(v) => set('quantity', v)}
                 format={(v) => i18n.number(v, 8)}
               />
@@ -208,7 +257,14 @@ export function InvestmentFields({
           )}
           {has('fees') && (
             <Row label={t('form.fees')} htmlFor="inv-fees" error={err('fees')}>
-              <MoneyField id="inv-fees" value={form.fees} onChange={(v) => set('fees', v)} format={(v) => i18n.money(v)} />
+              <MoneyField
+                id="inv-fees"
+                value={form.fees}
+                invalid={Boolean(err('fees'))}
+                aria-describedby={described('inv-fees', 'fees')}
+                onChange={(v) => set('fees', v)}
+                format={(v) => i18n.money(v)}
+              />
             </Row>
           )}
           {has('dailyLiquidity') && (
@@ -239,7 +295,14 @@ export function InvestmentFields({
                 />
               </Row>
               <Row label={t('form.taxWithheld')} htmlFor="inv-tax" error={err('taxWithheld')}>
-                <MoneyField id="inv-tax" value={form.taxWithheld} onChange={(v) => set('taxWithheld', v)} format={(v) => i18n.money(v)} />
+                <MoneyField
+                  id="inv-tax"
+                  value={form.taxWithheld}
+                  invalid={Boolean(err('taxWithheld'))}
+                  aria-describedby={described('inv-tax', 'taxWithheld')}
+                  onChange={(v) => set('taxWithheld', v)}
+                  format={(v) => i18n.money(v)}
+                />
               </Row>
             </>
           )}
@@ -248,7 +311,12 @@ export function InvestmentFields({
 
       {computed > 0 && computed !== amount && (
         <div className="fx-fade -mt-2 flex items-center justify-between gap-3 rounded-xl bg-fill-2 px-4 py-2.5 text-[13.5px]">
-          <span className="tabular text-label-2">{t('form.computedTotal', { value: i18n.money(computed) })}</span>
+          <span className="tabular text-label-2">
+            {/* No resgate as taxas saem da conta; na aplicação, entram; sem o campo, não aparecem. */}
+            {t(!has('fees') ? 'form.computedTotalNoFees' : form.operation === 'redemption' ? 'form.computedTotalRedemption' : 'form.computedTotal', {
+              value: money(computed),
+            })}
+          </span>
           <Button size="sm" variant="tinted" onClick={() => onUseComputed(computed)}>
             {t('form.useComputed')}
           </Button>
@@ -268,7 +336,7 @@ export function InvestmentFields({
             {t('form.irpfHint')}
           </p>
         </div>
-        <Badge className="bg-invest/15 text-invest">{t(`tax.${meta.tax}`)}</Badge>
+        <Badge className="bg-invest/15 text-invest-strong">{t(`tax.${meta.tax}`)}</Badge>
       </div>
     </>
   )

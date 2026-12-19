@@ -56,6 +56,38 @@ const transaction = z.object({
   counterparty: z.string().min(1).max(120),
   paymentMethod: z.enum(['pix', 'debit', 'credit', 'boleto', 'cash', 'transfer']).optional(),
   note: z.string().max(500).optional(),
+  purchaseId: id.optional(),
+  installment: z.number().int().min(1).max(48).optional(),
+  createdAt: stamp,
+  updatedAt: stamp,
+})
+
+const month = z.string().refine((v) => /^\d{4}-(0[1-9]|1[0-2])$/.test(v) && Number(v.slice(0, 4)) >= 1900 && Number(v.slice(0, 4)) <= 2199, 'mês inválido')
+
+const card = z.object({
+  id,
+  name: z.string().max(60).refine((v) => v.trim().length > 0),
+  bankId: id,
+  closingDay: z.number().int().min(1).max(31),
+  dueDay: z.number().int().min(1).max(31),
+  creditLimit: cents.positive().optional(),
+  color,
+  createdAt: stamp,
+  updatedAt: stamp,
+})
+
+const purchase = z.object({
+  id,
+  cardId: id,
+  counterparty: z.string().max(120).refine((v) => v.trim().length > 0),
+  categoryId: id,
+  amount: cents.positive(),
+  installments: z.number().int().min(1).max(48),
+  firstInstallment: z.number().int().min(1).max(48),
+  purchaseDate: isoDate,
+  invoice: month,
+  anticipated: month.optional(),
+  note: z.string().max(500).optional(),
   createdAt: stamp,
   updatedAt: stamp,
 })
@@ -68,7 +100,8 @@ const investment = z.object({
   date: isoDate,
   bankId: id,
   asset: z.string().min(1).max(80),
-  quantity: z.number().positive().optional(),
+  // Abaixo de 1 quatrilhão, como o servidor (MAX_QUANTITY em models.py): um backup com mais não volta.
+  quantity: z.number().positive().lt(1e15).optional(),
   unitPrice: cents.optional(),
   fees: cents.optional(),
   issuer: z.string().max(80).optional(),
@@ -106,6 +139,50 @@ const report = z.object({
   createdAt: stamp,
 })
 
+const positiveCents = z.number().int().positive().max(99_999_999_999_99)
+
+/** Lembrete: as mesmas regras do servidor (``Reminder`` em models.py). */
+const reminder = z
+  .object({
+    id,
+    kind,
+    title: z.string().max(60).refine((v) => v.trim().length > 0),
+    counterparty: z.string().max(120).optional(),
+    amount: positiveCents.optional(),
+    paidAmount: positiveCents.optional(),
+    repeat: z.enum(['once', 'monthly', 'installments']),
+    dueDate: isoDate.optional(),
+    dueDay: z.number().int().min(1).max(31).optional(),
+    installments: z.number().int().min(2).max(420).optional(),
+    paid: z.number().int().min(0).max(420).optional(),
+    note: z.string().max(500).optional(),
+    doneAt: stamp.optional(),
+    createdAt: stamp,
+    updatedAt: stamp,
+  })
+  .superRefine((r, ctx) => {
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', message: `lembrete ${r.id}: ${message}` })
+    if (r.repeat !== 'once' && !r.dueDate) issue('sem vencimento')
+    if (r.repeat === 'installments') {
+      if (r.installments === undefined) issue('sem número de parcelas')
+      else if ((r.paid ?? 0) > r.installments) issue('mais parcelas pagas que o total')
+    } else if (r.installments !== undefined || r.paid !== undefined) issue('parcelas fora de conta parcelada')
+    if (r.paidAmount !== undefined && (r.repeat !== 'once' || r.amount === undefined || r.paidAmount > r.amount)) issue('valor já pago inválido')
+  })
+
+const transfer = z
+  .object({
+    id,
+    amount: positiveCents,
+    date: isoDate,
+    fromBankId: id,
+    toBankId: id,
+    note: z.string().max(500).optional(),
+    createdAt: stamp,
+    updatedAt: stamp,
+  })
+  .refine((r) => r.fromBankId !== r.toBankId, { message: 'transferência para a mesma conta' })
+
 export const dataSchema = z
   .object({
     version: z.literal(1),
@@ -114,6 +191,13 @@ export const dataSchema = z
     transactions: z.array(transaction).max(200_000),
     investments: z.array(investment).max(100_000),
     reports: z.array(report).max(200),
+    /** Backups de antes da v1.1.0 não trazem lembretes. */
+    reminders: z.array(reminder).max(2000).default([]),
+    /** Backups de antes da v1.2.0 não trazem cartões nem compras no cartão. */
+    cards: z.array(card).max(50).default([]),
+    purchases: z.array(purchase).max(20_000).default([]),
+    /** Backups de antes da v1.3.0 não trazem transferências. */
+    transfers: z.array(transfer).max(100_000).default([]),
   })
   .superRefine((data, ctx) => {
     const bankIds = new Set(data.banks.map((b) => b.id))
@@ -126,6 +210,33 @@ export const dataSchema = z
     }
     for (const i of data.investments) {
       if (!bankIds.has(i.bankId)) ctx.addIssue({ code: 'custom', message: `investimento ${i.id} com banco inexistente` })
+    }
+    for (const r of data.transfers) {
+      if (!bankIds.has(r.fromBankId) || !bankIds.has(r.toBankId)) ctx.addIssue({ code: 'custom', message: `transferência ${r.id} com banco inexistente` })
+    }
+    // Cartões, compras e parcelas: as mesmas regras do servidor.
+    const cardIds = new Set(data.cards.map((c) => c.id))
+    const purchases = new Map(data.purchases.map((p) => [p.id, p]))
+    for (const c of data.cards) {
+      if (!bankIds.has(c.bankId)) ctx.addIssue({ code: 'custom', message: `cartão ${c.id} com banco inexistente` })
+    }
+    for (const p of data.purchases) {
+      if (!cardIds.has(p.cardId)) ctx.addIssue({ code: 'custom', message: `compra ${p.id} com cartão inexistente` })
+      if (categories.get(p.categoryId) !== 'expense') ctx.addIssue({ code: 'custom', message: `compra ${p.id} com categoria inválida` })
+      if (p.firstInstallment > p.installments || p.amount < p.installments || (p.anticipated && p.anticipated < p.invoice)) {
+        ctx.addIssue({ code: 'custom', message: `compra ${p.id} com parcelas inválidas` })
+      }
+    }
+    const seen = new Set<string>()
+    for (const t of data.transactions) {
+      if ((t.purchaseId === undefined) !== (t.installment === undefined)) ctx.addIssue({ code: 'custom', message: `lançamento ${t.id} com parcela incompleta` })
+      if (!t.purchaseId) continue
+      const p = purchases.get(t.purchaseId)
+      const key = `${t.purchaseId}:${t.installment}`
+      if (!p || t.kind !== 'expense' || t.installment! < p.firstInstallment || t.installment! > p.installments || seen.has(key)) {
+        ctx.addIssue({ code: 'custom', message: `lançamento ${t.id} com parcela inválida` })
+      }
+      seen.add(key)
     }
   })
 
@@ -155,6 +266,22 @@ function withoutName<T extends { name?: string }>(value: T): Omit<T, 'name'> {
   const copy = { ...value }
   delete copy.name
   return copy
+}
+
+/**
+ * As configurações do arquivo, conferidas uma a uma, como o servidor faz ao ler o cofre: uma que
+ * não vale (uma moeda de uma versão futura, um tema escrito à mão) fica de fora sozinha, e as outras
+ * (idioma, tema...) vêm. Antes, uma só inválida fazia o backup voltar sem nenhuma.
+ */
+function validSettings(value: unknown): Partial<Settings> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const kept: Record<string, unknown> = {}
+  for (const [key, schema] of Object.entries(settingsSchema.shape)) {
+    if (key === 'name' || !(key in value)) continue
+    const result = schema.safeParse((value as Record<string, unknown>)[key])
+    if (result.success && result.data !== undefined) kept[key] = result.data
+  }
+  return kept as Partial<Settings>
 }
 
 export interface BackupFile {
@@ -199,12 +326,28 @@ export function readBackup(text: string): ParsedBackup {
   const file = raw as Partial<BackupFile>
   const parsed = dataSchema.safeParse(file.data)
   if (!parsed.success) throw new BackupError('invalid')
-  const settings = file.settings ? settingsSchema.partial().safeParse(file.settings) : null
-  let kept: Partial<Settings> | undefined
-  if (settings?.success) kept = withoutName(settings.data) as Partial<Settings>
   return {
-    data: parsed.data as DataState,
-    settings: kept,
+    data: withValidReportFilters(parsed.data as DataState),
+    settings: validSettings(file.settings),
     exportedAt: typeof file.exportedAt === 'string' ? file.exportedAt : undefined,
   }
+}
+
+/**
+ * Relatório salvo de um backup antigo filtrando um banco ou uma categoria que não está no arquivo
+ * (versões antigas do servidor aceitavam isso): o que não existe sai do filtro; sem isso, o
+ * relatório voltaria sem mostrar nada.
+ */
+function withValidReportFilters(data: DataState): DataState {
+  const banks = new Set(data.banks.map((b) => b.id))
+  const categories = new Set(data.categories.map((c) => c.id))
+  let changed = false
+  const reports = data.reports.map((r) => {
+    const bankIds = r.filters.bankIds.filter((id) => banks.has(id))
+    const categoryIds = r.filters.categoryIds.filter((id) => categories.has(id))
+    if (bankIds.length === r.filters.bankIds.length && categoryIds.length === r.filters.categoryIds.length) return r
+    changed = true
+    return { ...r, filters: { ...r.filters, bankIds, categoryIds } }
+  })
+  return changed ? { ...data, reports } : data
 }

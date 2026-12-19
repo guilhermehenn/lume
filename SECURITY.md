@@ -7,8 +7,9 @@ são muito bem-vindos.
 
 | Versão | Recebe correções |
 |---|---|
-| 1.0.x | ✅ |
-| 0.x | ❌ (atualize para a 1.0) |
+| 1.5.x | ✅ |
+| 1.0.x | ❌ (atualize para a 1.5) |
+| 0.x | ❌ (atualize para a 1.5) |
 
 ## Como relatar uma vulnerabilidade
 

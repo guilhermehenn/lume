@@ -28,7 +28,7 @@ export function MarketSection() {
   const stale = Boolean(market.data?.stale || (market.error && market.data))
 
   return (
-    <section className="fx-rise" style={{ animationDelay: '120ms' }} aria-labelledby="market-title" aria-busy={waiting || market.refreshing}>
+    <section className="fx-rise" aria-labelledby="market-title" aria-busy={waiting || market.refreshing}>
       <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
         <h2 id="market-title" className="text-[16.5px] font-semibold tracking-tight">
           {t('home.market')}
@@ -63,7 +63,7 @@ export function MarketSection() {
         </Card>
       ) : (
         <>
-          <div className="grid gap-3 2xl:grid-cols-[4fr_3fr]">
+          <div className="grid grid-cols-1 gap-3 2xl:grid-cols-[4fr_3fr]">
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {waiting ? Array.from({ length: 4 }, (_, i) => <TileSkeleton key={i} />) : quotes.map((q) => <QuoteTile key={q.id} quote={q} />)}
             </div>
@@ -72,7 +72,7 @@ export function MarketSection() {
             </div>
           </div>
           {market.data && market.data.sources.length > 0 && (
-            <p className="mt-2 px-1 text-[12px] text-label-3">{t('home.sources', { sources: market.data.sources.join(' · ') })}</p>
+            <p className="mt-2 px-1 text-[12px] text-label-2">{t('home.sources', { sources: market.data.sources.join(' · ') })}</p>
           )}
         </>
       )}
@@ -96,10 +96,14 @@ function QuoteTile({ quote }: { quote: Quote }) {
     <Card className={cn('p-5 transition-opacity', quote.stale && 'opacity-60')} title={quote.as_of ? i18n.relative(quote.as_of) : undefined}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-[13px] font-semibold text-label-2">{name}</span>
-        <span className="text-[11.5px] font-semibold tracking-wide text-label-3">{quote.id}</span>
+        <span className="text-[11.5px] font-medium tracking-wide text-label-2" aria-hidden>
+          {quote.id}
+        </span>
       </div>
       <p className="tabular mt-1.5 truncate text-[18.5px] font-semibold tracking-[-0.01em]">{formatQuote(quote.value, i18n.locale)}</p>
       <ChangeBadge value={quote.change_pct} className="mt-1.5" />
+      {/* Desatualizado: a opacidade mostra para quem vê; o texto, para leitores de tela. */}
+      {quote.stale && <span className="sr-only">{i18n.t('home.stale')}</span>}
     </Card>
   )
 }
@@ -113,7 +117,8 @@ function IndicatorTile({ indicator }: { indicator: Indicator }) {
     <Card className={cn('bg-surface/70 p-5', indicator.stale && 'opacity-60')} title={indicator.as_of ? i18n.date(indicator.as_of) : undefined}>
       <span className="text-[13px] font-semibold text-label-2">{name}</span>
       <p className="tabular mt-1.5 text-[18.5px] font-semibold tracking-[-0.01em]">{i18n.percent(indicator.value)}</p>
-      <p className="mt-1.5 text-[12.5px] text-label-3">{suffix}</p>
+      <p className="mt-1.5 text-[12.5px] text-label-2">{suffix}</p>
+      {indicator.stale && <span className="sr-only">{t('home.stale')}</span>}
     </Card>
   )
 }
@@ -125,8 +130,8 @@ export function NewsCard() {
   const items = news.data?.items ?? []
   const failed = news.error || Boolean(news.data?.errors?.length)
   return (
-    <Card className="fx-rise flex flex-col lg:col-span-2" style={{ animationDelay: '200ms' }} aria-busy={news.loading && !news.data}>
-      <CardHeader title={t('home.news')} action={<LuNewspaper className="size-4 text-label-3" aria-hidden />} />
+    <Card className="fx-rise flex flex-col lg:col-span-2" aria-busy={news.loading && !news.data} aria-labelledby="home-news">
+      <CardHeader id="home-news" title={t('home.news')} action={<LuNewspaper className="size-4 text-label-3" aria-hidden />} />
       <div className="flex-1 px-2 pb-2">
         {news.loading && !news.data ? (
           <div className="space-y-4 p-3">
@@ -141,8 +146,8 @@ export function NewsCard() {
           <EmptyState icon={<LuNewspaper />} title={failed ? t('home.newsOffline') : t('home.newsEmpty')} />
         ) : (
           <ul>
-            {items.slice(0, 6).map((item, i) => (
-              <li key={item.link} className="fx-rise" style={{ animationDelay: `${220 + i * 30}ms` }}>
+            {items.slice(0, 6).map((item) => (
+              <li key={item.link} className="fx-rise">
                 <a href={item.link} target="_blank" rel="noopener noreferrer" className="group flex gap-2 rounded-xl px-3 py-3 transition-colors hover:bg-fill-2">
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12.5px] font-medium text-label-2">

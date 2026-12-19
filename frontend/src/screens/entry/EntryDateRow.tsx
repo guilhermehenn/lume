@@ -1,34 +1,46 @@
 // Data do lançamento com atalhos "Hoje" e "Ontem" e aviso de data no futuro.
 
-import { addDays, todayISO } from '../../lib/dates'
+import { addDays, isISODate, todayISO } from '../../lib/dates'
 import { cn } from '../../lib/cn'
+import { useToday } from '../../lib/useToday'
 import { useI18n } from '../../i18n'
 import { DateField } from '../../ui/inputs'
-import { Row } from '../../ui/primitives'
+import { describedBy, Row } from '../../ui/primitives'
 
-export function EntryDateRow({ id, value, onChange, error }: { id: string; value: string; onChange: (value: string) => void; error?: string }) {
+export function EntryDateRow({ id, value, onChange, error, label }: { id: string; value: string; onChange: (value: string) => void; error?: string; label?: string }) {
   const { t } = useI18n()
-  const today = todayISO()
+  const { today } = useToday()
   const yesterday = addDays(today, -1)
-  const chip = (target: string, label: string) => (
+  // O dia do atalho é o da hora do clique: a folha pode ter ficado aberta de um dia para o outro.
+  const chip = (target: string, back: number, label: string) => (
     <button
       type="button"
-      onClick={() => onChange(target)}
+      onClick={() => onChange(addDays(todayISO(), back))}
       aria-pressed={value === target}
       className={cn(
         'h-7 rounded-full px-2.5 text-[13px] font-medium transition-colors',
-        value === target ? 'bg-accent/15 text-accent' : 'text-label-2 hover:bg-fill-2 hover:text-label',
+        value === target ? 'bg-accent/15 text-accent-strong' : 'text-label-2 hover:bg-fill-2 hover:text-label',
       )}
     >
       {label}
     </button>
   )
+  // Texto que ainda não é data (digitando) não acende o aviso.
+  const future = isISODate(value) && value > today
   return (
-    <Row label={t('common.date')} htmlFor={id} error={error} hint={value > today ? <span className="text-warn">{t('form.futureDate')}</span> : undefined}>
+    <Row label={label ?? t('common.date')} htmlFor={id} error={error} hint={future ? <span className="text-warn">{t('form.futureDate')}</span> : undefined}>
       <div className="flex items-center gap-1">
-        {chip(today, t('form.today'))}
-        {chip(yesterday, t('form.yesterday'))}
-        <DateField id={id} value={value} onChange={onChange} invalid={Boolean(error)} />
+        {chip(today, 0, t('form.today'))}
+        {chip(yesterday, -1, t('form.yesterday'))}
+        {/* O aviso de data no futuro (ou o erro) é lido junto com o campo. */}
+        <DateField
+          id={id}
+          label={label ?? t('common.date')}
+          value={value}
+          onChange={onChange}
+          invalid={Boolean(error)}
+          aria-describedby={describedBy(id, { error, hint: future })['aria-describedby']}
+        />
       </div>
     </Row>
   )

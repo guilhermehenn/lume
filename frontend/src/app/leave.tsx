@@ -1,6 +1,5 @@
 // Sair e trocar de cofre (menu da conta e Minha conta): grava antes o que falta; se o Lume não
-// responder, pergunta antes de descartar. Antes, sair apagava da memória o que ainda não tinha
-// sido gravado, sem aviso.
+// responder, pergunta antes de descartar o que ainda não foi gravado.
 
 import { useSyncExternalStore } from 'react'
 import { signOut } from '../data/session'

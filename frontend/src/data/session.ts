@@ -2,9 +2,10 @@
 // O cookie de sessão (HttpOnly) é do servidor; aqui só fica o resultado.
 
 import { useSyncExternalStore } from 'react'
-import { ApiError, onAuthLost } from '../api/client'
+import { ApiError, onAuthLost, setVaultHeader } from '../api/client'
 import { vaultApi, type Account, type SessionInfo, type VaultSummary } from '../api/vault'
-import { rememberEmail } from './prefs'
+import { cleanEmail } from '../lib/password'
+import { forgetEmail, rememberEmail } from './prefs'
 import { clearVault, hydrate, pause, resume, saveNow } from './store'
 
 /** Por que a tela de entrada apareceu. */
@@ -13,7 +14,8 @@ export type LockReason = 'start' | 'expired' | 'logout' | 'switch' | 'deleted' |
 export type SessionState =
   | { status: 'loading' }
   | { status: 'offline' }
-  | { status: 'locked'; reason: LockReason; vaultId?: string }
+  /** `at`: só quando a tela de entrada precisa começar de novo com o mesmo motivo e cofre. */
+  | { status: 'locked'; reason: LockReason; vaultId?: string; at?: number }
   | { status: 'open'; vault: VaultSummary; account: Account }
 
 let state: SessionState = { status: 'loading' }
@@ -102,6 +104,10 @@ onAuthLost((error) => {
 // ---------------------------------------------------------------- abrir
 
 async function open(info: SessionInfo, mode: 'fresh' | 'resume'): Promise<void> {
+  // As leituras são deste cofre. Sem isso, depois de "Outra janela abriu um cofre diferente" (ou de
+  // a sessão vencer), entrar em outro cofre por esta aba mandava o id do anterior: o servidor
+  // respondia 409 e a tela dizia "Não deu para entrar" até recarregar a página.
+  setVaultHeader(info.vault.id)
   const [{ data, revision }, account] = await Promise.all([vaultApi.data(), vaultApi.account()])
   if (mode === 'resume') resume(info.vault.id, data, revision, info.settings)
   else hydrate(info.vault.id, data, revision, info.settings)
@@ -136,20 +142,43 @@ async function resumeFromCookie(vaultId: string): Promise<void> {
 /** Entrar com e-mail e senha. Lança ApiError (bad-credentials, throttled...). */
 export async function login(vaultId: string, email: string, password: string): Promise<void> {
   const info = await vaultApi.login(vaultId, email, password)
-  rememberEmail(vaultId, email.trim())
+  rememberEmail(vaultId, cleanEmail(email))
   // Se a sessão tinha expirado com alterações ainda não salvas neste cofre, elas seguem (resume decide).
   await open(info, 'resume')
   broadcast({ type: 'opened', vaultId })
 }
 
+/** A sessão do cookie já não é deste cofre (outra aba entrou em outro) ou acabou. */
+const sessionGone = (err: unknown): err is ApiError => err instanceof ApiError && (err.status === 401 || err.code === 'vault-changed')
+
 /**
- * Depois de criar um cofre ou de trocar a senha com o código de recuperação: o servidor já
- * abriu a sessão; aqui o app carrega o cofre e mostra as telas.
+ * Depois de criar um cofre ou de trocar a senha com o código de recuperação: o servidor já abriu a
+ * sessão; aqui o código é marcado como guardado e o app carrega o cofre. Devolve `false` quando,
+ * com o código na tela, outra aba entrou em outro cofre (ou a sessão acabou): a tela de entrada
+ * abre na senha deste cofre, com o aviso.
  */
-export async function openCreated(info: SessionInfo, email: string): Promise<void> {
-  rememberEmail(info.vault.id, email.trim())
-  await open(info, 'fresh')
+export async function openCreated(info: SessionInfo, email: string): Promise<boolean> {
+  rememberEmail(info.vault.id, cleanEmail(email))
+  // Tudo daqui em diante é deste cofre: sem o X-Vault-Id, "Guardei o código" marcava o código do
+  // cofre que a outra aba abriu, e "Entrar no cofre" dava "Não deu para entrar" para sempre.
+  setVaultHeader(info.vault.id)
+  try {
+    await vaultApi.confirmRecoveryCode().catch((err: unknown) => {
+      if (sessionGone(err)) throw err
+    })
+    // 'resume': depois do "Esqueci a senha" na tela trancada, o que a sessão vencida não gravou
+    // continua (como ao entrar com a senha); antes, o cofre abria do zero e isso se perdia.
+    await open(info, 'resume')
+  } catch (err) {
+    if (!sessionGone(err)) throw err
+    pause()
+    // `at`: a tela de entrada recomeça mesmo quando já estava trancada neste cofre pelo mesmo motivo
+    // (o "Esqueci a senha" feito na tela trancada); senão, "Entrar no cofre" não fazia nada.
+    set({ status: 'locked', reason: err.code === 'vault-changed' ? 'elsewhere' : 'expired', vaultId: info.vault.id, at: Date.now() })
+    return false
+  }
   broadcast({ type: 'opened', vaultId: info.vault.id })
+  return true
 }
 
 /**
@@ -174,6 +203,9 @@ export async function signOut(reason: 'logout' | 'switch' = 'logout', options: {
 /** O cofre foi excluído nesta aba. */
 export function afterDelete(): void {
   const vaultId = state.status === 'open' ? state.vault.id : undefined
+  // O navegador guarda só o que serve antes de entrar num cofre (docs/dados.md): o último e-mail
+  // de um cofre que não existe mais ficava para sempre.
+  if (vaultId) forgetEmail(vaultId)
   clearVault()
   set({ status: 'locked', reason: 'deleted' })
   broadcast({ type: 'closed', vaultId, deleted: true })
@@ -190,7 +222,35 @@ export function updateVault(vault: VaultSummary): void {
 /** Recarrega Minha conta (ex.: depois de configurar o e-mail). */
 export async function refreshAccount(): Promise<Account | null> {
   if (state.status !== 'open') return null
+  const vaultId = state.vault.id
   const account = await vaultApi.account()
+  // A resposta é de outro cofre se, no meio do caminho, esta aba saiu ou trocou de cofre.
+  if (state.status !== 'open' || state.vault.id !== vaultId) return null
   updateAccount(account)
   return account
+}
+
+/**
+ * Antes de gerar um arquivo com os dados da memória (o backup em Configurações, as planilhas e o
+ * backup de Exportar, o CSV do relatório personalizado), a conta é lida de novo no Lume. Com a
+ * sessão vencida (2 h sem uso, ou o Lume reiniciado), a tela tranca, como em qualquer outra
+ * chamada, e nenhum arquivo sai: sem isso, o cofre inteiro saía da memória sem passar pelo Lume.
+ * De quebra, o e-mail configurado em outra aba passa a valer aqui. Sem conexão com o Lume, o
+ * arquivo sai mesmo assim: o backup é o jeito de guardar o que ainda não foi gravado.
+ */
+export async function sessionLost(): Promise<boolean> {
+  try {
+    await refreshAccount()
+    return false
+  } catch (err) {
+    return err instanceof ApiError && (err.status === 401 || err.code === 'vault-changed')
+  }
+}
+
+/** Recarrega o resumo do cofre aberto (ex.: renomeado em outra janela). */
+export async function refreshVault(): Promise<void> {
+  if (state.status !== 'open') return
+  const vaultId = state.vault.id
+  const info = await vaultApi.session()
+  if (state.status === 'open' && state.vault.id === vaultId && info.vault.id === vaultId) set({ ...state, vault: info.vault })
 }

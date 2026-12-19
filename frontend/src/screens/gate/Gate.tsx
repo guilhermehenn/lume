@@ -23,17 +23,14 @@ export function Gate() {
       className="relative flex min-h-dvh flex-col items-center overflow-y-auto px-5 pt-10 pb-6 sm:pt-16"
       data-gate-ready={session.status === 'loading' ? undefined : ''}
     >
-      <div
-        aria-hidden
-        className="pointer-events-none fixed -top-64 left-1/2 size-[900px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,var(--lume-glow),transparent_60%)] blur-2xl"
-      />
       <main className="relative w-full max-w-[880px] flex-1">
         {session.status === 'loading' ? (
           <Splash />
         ) : session.status === 'offline' ? (
           <Offline />
         ) : session.status === 'locked' ? (
-          <Picker reason={session.reason} lockedVaultId={session.vaultId} />
+          // Uma tela nova a cada motivo: com o código na tela, outra aba pode trancar esta de novo.
+          <Picker key={`${session.reason}:${session.vaultId ?? ''}:${session.at ?? ''}`} reason={session.reason} lockedVaultId={session.vaultId} />
         ) : null}
       </main>
       {session.status !== 'loading' && <GateFooter />}
@@ -44,8 +41,8 @@ export function Gate() {
 function Brand({ className }: { className?: string }) {
   return (
     <div className={cn('flex items-center justify-center gap-2.5', className)}>
-      <LumeMark className="scale-125" />
-      <span className="text-[26px] font-semibold tracking-[-0.02em]">Lume</span>
+      <LumeMark className="size-9 rounded-[9px]" />
+      <span className="text-[24px] font-semibold tracking-[-0.02em]">Lume</span>
     </div>
   )
 }
@@ -55,8 +52,8 @@ function Splash() {
   const { t } = useI18n()
   return (
     <div className="fx-fade flex min-h-[60dvh] flex-col items-center justify-center gap-6 [animation-delay:350ms]" role="status">
-      <LumeMark className="scale-[2.2]" />
-      <p className="mt-6 text-[15px] text-label-2">{t('gate.loading')}</p>
+      <LumeMark className="size-14 rounded-[14px]" />
+      <p className="text-[15px] text-label-2">{t('gate.loading')}</p>
     </div>
   )
 }
@@ -101,7 +98,8 @@ function GateFooter() {
   const { t } = useI18n()
   const { language } = useSettings()
   return (
-    <footer className="relative mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[13px] text-label-3">
+    // No celular, a versão fica embaixo dos idiomas, sem o "·" (que sobrava sozinho no fim da linha).
+    <footer className="relative mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[13px] text-label-2 max-sm:flex-col">
       <div role="group" aria-label={t('gate.language')} className="flex items-center gap-1">
         {LANGUAGES.map((l) => (
           <button
@@ -110,13 +108,15 @@ function GateFooter() {
             lang={l.value}
             onClick={() => updateSettings({ language: l.value })}
             aria-pressed={language === l.value}
-            className={cn('rounded-full px-2.5 py-1 transition-colors hover:bg-fill-2 hover:text-label', language === l.value && 'bg-fill-2 font-semibold text-label')}
+            className={cn('min-h-8 rounded-full px-3 transition-colors hover:bg-fill-2 hover:text-label', language === l.value && 'bg-fill-2 font-semibold text-label')}
           >
             {l.label}
           </button>
         ))}
       </div>
-      <span aria-hidden>·</span>
+      <span aria-hidden className="max-sm:hidden">
+        ·
+      </span>
       <span>Lume {APP_VERSION}</span>
     </footer>
   )
@@ -125,6 +125,8 @@ function GateFooter() {
 // ---------------------------------------------------------------- escolher
 
 type Mode = { kind: 'list' } | { kind: 'login'; vault: VaultSummary } | { kind: 'create' }
+/** `gone`: o arquivo do cofre que estava aberto saiu da pasta (apagado ou movido). */
+type Notice = LockReason | 'gone'
 
 function Picker({ reason, lockedVaultId }: { reason: LockReason; lockedVaultId?: string }) {
   const { t } = useI18n()
@@ -132,7 +134,19 @@ function Picker({ reason, lockedVaultId }: { reason: LockReason; lockedVaultId?:
   const [failed, setFailed] = useState(false)
   const [mode, setMode] = useState<Mode>({ kind: 'list' })
   // Ao abrir e ao trocar de cofre não há o que avisar: o título já diz "Escolha um cofre".
-  const [notice, setNotice] = useState<LockReason | null>(reason === 'start' || reason === 'switch' ? null : reason)
+  const [notice, setNotice] = useState<Notice | null>(reason === 'start' || reason === 'switch' ? null : reason)
+  // O aviso entra depois de a tela aparecer: uma região role="status" que já nasce com o texto
+  // não é lida por alguns leitores de tela, e a pessoa não ficava sabendo por que saiu do cofre.
+  const [announce, setAnnounce] = useState(false)
+  const shown = vaults !== null
+  // Ao chegar à lista depois de usar o app (Sair, Trocar de cofre, Excluir) ou pelo "Voltar", o
+  // botão usado sumiu e o foco ia para o corpo da página: vai para o título. Ao abrir o Lume, não.
+  const [cameBack, setCameBack] = useState(reason !== 'start')
+  useEffect(() => {
+    if (!shown) return
+    const id = window.setTimeout(() => setAnnounce(true), 50)
+    return () => window.clearTimeout(id)
+  }, [shown])
 
   const load = useCallback(
     async (pickDefault: boolean) => {
@@ -143,6 +157,10 @@ function Picker({ reason, lockedVaultId }: { reason: LockReason; lockedVaultId?:
         if (!pickDefault) return
         const usable = list.filter((v) => v.status !== 'error' && v.status !== 'too-new')
         const locked = lockedVaultId ? usable.find((v) => v.id === lockedVaultId) : undefined
+        // O arquivo do cofre sumiu da pasta com ele aberto: "Sua sessão expirou… nada se perdeu"
+        // não era verdade, e o cofre nem estava na lista.
+        const away = reason === 'expired' || reason === 'elsewhere' || reason === 'closedElsewhere'
+        if (away && lockedVaultId && !list.some((v) => v.id === lockedVaultId)) setNotice('gone')
         if (list.length === 0) setMode({ kind: 'create' })
         else if (locked && (reason === 'expired' || reason === 'elsewhere' || reason === 'closedElsewhere')) setMode({ kind: 'login', vault: locked })
         // Um cofre só: vai direto para a senha (dá para voltar à lista e criar outro).
@@ -162,6 +180,7 @@ function Picker({ reason, lockedVaultId }: { reason: LockReason; lockedVaultId?:
   if (!vaults) return <Splash />
 
   const toList = (refresh = false) => {
+    setCameBack(true)
     setNotice(null)
     setMode({ kind: 'list' })
     if (refresh) void load(false)
@@ -170,18 +189,20 @@ function Picker({ reason, lockedVaultId }: { reason: LockReason; lockedVaultId?:
   return (
     <div className="flex flex-col items-center">
       <Brand className="fx-fade mb-9" />
-      {notice && (
-        <p className="fx-rise mb-6 flex max-w-xl items-start gap-2.5 rounded-2xl bg-fill-2 px-4 py-3 text-[14.5px] text-label-2 ring-1 ring-sep/40" role="status">
-          <LuInfo className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
-          {t(`gate.reasons.${notice}` as TKey)}
-        </p>
-      )}
+      <div role="status" className="contents">
+        {notice && announce && (
+          <p className="fx-rise mb-6 flex max-w-xl items-start gap-2.5 rounded-2xl bg-fill-2 px-4 py-3 text-[14.5px] text-label-2 ring-1 ring-sep/40">
+            <LuInfo className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
+            {t(`gate.reasons.${notice}` as TKey)}
+          </p>
+        )}
+      </div>
       {mode.kind === 'login' ? (
         <LoginPanel key={mode.vault.id} vault={mode.vault} onBack={() => toList()} onGone={() => toList(true)} />
       ) : mode.kind === 'create' ? (
         <CreateWizard first={vaults.length === 0} existingNames={vaults.map((v) => v.name)} onCancel={vaults.length === 0 ? undefined : () => toList()} />
       ) : (
-        <VaultList vaults={vaults} onPick={(vault) => setMode({ kind: 'login', vault })} onCreate={() => setMode({ kind: 'create' })} />
+        <VaultList vaults={vaults} focusTitle={cameBack} onPick={(vault) => setMode({ kind: 'login', vault })} onCreate={() => setMode({ kind: 'create' })} />
       )}
     </div>
   )

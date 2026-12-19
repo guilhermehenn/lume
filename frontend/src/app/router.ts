@@ -1,11 +1,8 @@
-// Rotas por hash (#/lancamentos): funcionam servidas pelo FastAPI sem configuração extra.
+// Rotas por hash (#/transactions): funcionam servidas pelo FastAPI sem configuração extra.
 
 import { useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { canAnimateViews, withViewTransition } from '../lib/viewTransition'
-
-export const ROUTES = ['/', '/transactions', '/investments', '/banks', '/categories', '/reports', '/export', '/settings', '/account', '/print'] as const
-export type RoutePath = (typeof ROUTES)[number]
 
 export interface Route {
   path: string
@@ -70,6 +67,17 @@ export function href(path: string, query?: Record<string, string | undefined | n
 
 export function navigate(path: string, query?: Record<string, string | undefined | null>): void {
   location.hash = build(path, query)
+}
+
+/**
+ * Volta o endereço ao começo (#/), sem entrada nova no histórico e sem a animação de troca de tela
+ * (é chamada também antes de desenhar, quando entra outro cofre).
+ */
+export function resetRoute(): void {
+  if (location.hash === '' || location.hash === '#/') return
+  history.replaceState(history.state, '', '#/')
+  current = parse()
+  emit()
 }
 
 /** Atualiza a query sem criar uma entrada nova no histórico. */

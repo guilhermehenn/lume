@@ -7,7 +7,7 @@ import { ApiError } from '../api/client'
 import { vaultApi } from '../api/vault'
 import { todayISO } from '../lib/dates'
 import { downloadBlob, formatFileSize } from '../lib/download'
-import { useAccount } from '../data/session'
+import { getSession, useAccount } from '../data/session'
 import { getSettings } from '../data/store'
 import { useI18n, type I18n } from '../i18n'
 import { toast } from '../ui/toast'
@@ -35,14 +35,36 @@ export async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary)
 }
 
+/**
+ * Tipo do anexo sem parâmetros ("text/csv", e não "text/csv;charset=utf-8", o tipo que o navegador dá
+ * ao arquivo do CSV e do relatório anual): o servidor aceita só tipo/subtipo e recusava o envio
+ * inteiro, e a pessoa lia só "Não deu para enviar o e-mail".
+ */
+function attachmentType(blob: Blob): string {
+  return blob.type.split(';')[0].trim() || 'application/octet-stream'
+}
+
+/**
+ * A conta de e-mail está configurada agora: lida na hora do envio, e não na hora em que a tela foi
+ * desenhada. O e-mail salvo em Minha conta noutra aba (e a conta recarregada no clique) passa a valer
+ * sem precisar recarregar a página.
+ */
+export function mailReady(): boolean {
+  const session = getSession()
+  return session.status === 'open' && Boolean(session.account.mail?.hasPassword)
+}
+
 export function mailErrorMessage(err: unknown, t: I18n['t']): string {
   const code = err instanceof ApiError ? err.code : 'network'
   switch (code) {
     case 'mail-auth':
       return t('mail.errors.auth')
     case 'mail-connect':
-    case 'network':
       return t('mail.errors.connect')
+    // Sem resposta do próprio Lume (fechado ou travado), e não do servidor de e-mail: antes, o aviso
+    // mandava conferir a internet e o endereço do servidor de e-mail.
+    case 'network':
+      return `${t('gate.offlineTitle')}. ${t('gate.offlineBody')}`
     case 'mail-tls':
       return t('mail.errors.tls')
     case 'mail-timeout':
@@ -71,10 +93,15 @@ export function useMail() {
   const [sending, setSending] = useState(false)
   const ready = Boolean(account?.mail?.hasPassword)
 
+  /** Sem a conta de e-mail configurada: avisa, com o atalho para Minha conta. */
+  const askSetUp = useCallback(() => {
+    toast.info(t('mail.notReady'), { action: { label: t('mail.setUp'), onClick: () => navigate('/account', { section: 'mail' }) } })
+  }, [t])
+
   const send = useCallback(
     async (file: OutgoingFile, quietSuccess = false): Promise<boolean> => {
-      if (!ready) {
-        toast.info(t('mail.notReady'), { action: { label: t('mail.setUp'), onClick: () => navigate('/account', { section: 'mail' }) } })
+      if (!mailReady()) {
+        askSetUp()
         return false
       }
       if (file.blob.size > MAIL_MAX_BYTES) {
@@ -91,7 +118,7 @@ export function useMail() {
           subject: t('mail.subject', { label: file.label }),
           text: t('mail.body', { label: file.label, file: file.filename, date }),
           html: file.html,
-          attachments: [{ filename: file.filename, contentType: file.blob.type || 'application/octet-stream', data: await blobToBase64(file.blob) }],
+          attachments: [{ filename: file.filename, contentType: attachmentType(file.blob), data: await blobToBase64(file.blob) }],
         })
         toast(quietSuccess ? t('mail.copySent', { to: result.to }) : t('mail.sent', { to: result.to }))
         return true
@@ -102,18 +129,19 @@ export function useMail() {
         setSending(false)
       }
     },
-    [ready, i18n, t],
+    [askSetUp, i18n, t],
   )
 
   /** Baixa e, se a cópia por e-mail estiver ligada, envia também. */
   const deliver = useCallback(
     async (file: OutgoingFile) => {
       downloadBlob(file.blob, file.filename)
-      toast(t('export.done'))
-      if (getSettings().emailCopies && ready) await send(file, true)
+      // O nome do arquivo, para achar na pasta de downloads.
+      toast(t('export.done', { file: file.filename }))
+      if (getSettings().emailCopies && mailReady()) await send(file, true)
     },
-    [ready, send, t],
+    [send, t],
   )
 
-  return { ready, sending, email: send, deliver, to: account?.email ?? '' }
+  return { ready, sending, email: send, deliver, askSetUp, to: account?.email ?? '' }
 }

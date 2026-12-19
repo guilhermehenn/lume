@@ -1,24 +1,24 @@
 // Personalizado: filtros (período, tipos, bancos, categorias, texto), agrupamento, exportação e
 // relatórios salvos. O estado fica na tela de Relatórios, para não se perder ao trocar de aba.
 
-import { useMemo, useState, type FormEvent } from 'react'
-import { LuBookmark, LuDownload, LuEraser, LuMail, LuSave, LuX } from 'react-icons/lu'
+import { useDeferredValue, useMemo, useState, type FormEvent } from 'react'
+import { LuBookmark, LuEraser, LuSave, LuX } from 'react-icons/lu'
 import { useMail } from '../../app/mail'
 import { reportPeriod, type Period } from '../../lib/period'
 import { transactionsCsv } from '../../data/exporters'
-import { DataError, LIMITS } from '../../data/model'
+import { DataError, LIMITS, type ReportDeletion } from '../../data/model'
 import { counterpartyLabels, filterTransactions, groupTransactions } from '../../data/selectors'
-import { useOwnerName } from '../../data/session'
-import { actions, captureUndoAction, useData } from '../../data/store'
+import { sessionLost, useOwnerName } from '../../data/session'
+import { actions, useData } from '../../data/store'
 import type { Kind, ReportFilters, ReportGroupBy, SavedReport } from '../../data/types'
 import { exportContext, useI18n } from '../../i18n'
 import { cn } from '../../lib/cn'
-import { Amount } from '../../ui/display'
 import { MultiSelect, Select } from '../../ui/inputs'
-import { Button, Card, EmptyState, IconButton, SearchField, Spinner } from '../../ui/primitives'
+import { Button, Card, IconButton, SearchField } from '../../ui/primitives'
 import { PeriodPicker } from '../../ui/period'
 import { toast } from '../../ui/toast'
 import { bankOptions, categoryOptions } from '../entry/options'
+import { CustomResults } from './CustomResults'
 
 export interface CustomState {
   kinds: Kind[]
@@ -34,6 +34,7 @@ export interface CustomState {
 export const emptyCustom = (): CustomState => ({ kinds: [], bankIds: [], categoryIds: [], text: '', groupBy: 'category', name: '' })
 
 const GROUPS: ReportGroupBy[] = ['category', 'bank', 'month', 'counterparty']
+
 
 export function Custom({
   period,
@@ -52,19 +53,25 @@ export function Custom({
   const i18n = useI18n()
   const { t } = i18n
   const [nameError, setNameError] = useState<string | null>(null)
-  const { kinds, bankIds, categoryIds, text, groupBy, name, currentId } = state
+  const { kinds, bankIds, categoryIds, text, groupBy, name } = state
   const set = <K extends keyof CustomState>(key: K, value: CustomState[K]) => setState((s) => ({ ...s, [key]: value }))
-  const current = data.reports.find((r) => r.id === currentId)
+  const current = data.reports.find((r) => r.id === state.currentId)
+  // O relatório aberto que a outra janela excluiu deixa de estar aberto: o botão volta a ser
+  // "Salvar relatório" e salva um novo com o que está na tela (antes, "Salvar alterações" dava
+  // "Algo deu errado"). Se a outra janela desfizer a exclusão, ele volta aberto.
+  const currentId = current?.id
 
+  // A busca acompanha a digitação sem segurar o campo: com 100 mil lançamentos, filtrar e agrupar
+  // a cada tecla leva perto de 0,1 s, e o React faz isso depois de mostrar a letra.
+  const searchText = useDeferredValue(text)
   const filters = useMemo<ReportFilters>(() => {
-    const f: ReportFilters = { from: period.from, to: period.to, kinds, bankIds, categoryIds, text: text.trim() || undefined }
+    const f: ReportFilters = { from: period.from, to: period.to, kinds, bankIds, categoryIds, text: searchText.trim() || undefined }
     if (period.preset !== 'custom') f.preset = period.preset
     return f
-  }, [period, kinds, bankIds, categoryIds, text])
+  }, [period, kinds, bankIds, categoryIds, searchText])
   const list = useMemo(() => filterTransactions(data, filters), [data, filters])
   const rows = useMemo(() => groupTransactions(list, groupBy), [list, groupBy])
   const labels = useMemo(() => counterpartyLabels(list), [list])
-  const totals = rows.reduce((a, r) => ({ income: a.income + r.income, expense: a.expense + r.expense }), { income: 0, expense: 0 })
   const lookups = useMemo(
     () => ({ categories: new Map(data.categories.map((c) => [c.id, c])), banks: new Map(data.banks.map((b) => [b.id, b.name])) }),
     [data.categories, data.banks],
@@ -105,7 +112,8 @@ export function Custom({
   }
   const save = (asNew: boolean) => {
     try {
-      const report = actions.saveReport({ id: asNew ? undefined : currentId, name, filters, groupBy })
+      // O texto como está no campo (a busca na tela pode estar uma tecla atrás).
+      const report = actions.saveReport({ id: asNew ? undefined : currentId, name, filters: { ...filters, text: text.trim() || undefined }, groupBy })
       setState((s) => ({ ...s, name: report.name, currentId: report.id }))
       toast(asNew || !currentId ? t('reports.savedReport') : t('reports.updatedReport'))
       setNameError(null)
@@ -122,10 +130,26 @@ export function Custom({
     e.preventDefault()
     if (name.trim()) save(false)
   }
+  // O "Desfazer" do aviso põe de volta só este relatório, mesmo com outra mudança no meio.
   const remove = (report: SavedReport) => {
-    actions.deleteReport(report.id)
-    if (currentId === report.id) set('currentId', undefined)
-    toast(t('reports.deletedReport'), { action: captureUndoAction(t('common.undo')) })
+    const deletion = actions.deleteReport(report.id)
+    const wasOpen = currentId === report.id
+    if (wasOpen) set('currentId', undefined)
+    toast(t('reports.deletedNamed', { name: report.name }), { action: { label: t('common.undo'), onClick: () => undoDeletion(deletion, wasOpen) } })
+  }
+  const undoDeletion = (deletion: ReportDeletion, wasOpen: boolean) => {
+    const { report } = deletion
+    try {
+      actions.restoreReport(deletion)
+      // Se ele estava aberto e nada mudou no campo do nome, volta aberto.
+      if (wasOpen) setState((s) => (s.currentId === undefined && s.name === report.name ? { ...s, currentId: report.id } : s))
+      toast(t('reports.restored', { name: report.name }))
+    } catch (err) {
+      const code = err instanceof DataError ? err.code : null
+      if (code === 'duplicate') toast.error(t('reports.undoDuplicate', { name: report.name }))
+      else if (code === 'limit') toast.error(t('reports.limit', { max: LIMITS.reports }))
+      else toast.error(t('reports.undoFailed'))
+    }
   }
   const clear = () => {
     setState(() => emptyCustom())
@@ -136,7 +160,11 @@ export function Custom({
     const label = t('mail.labels.report', { name: current?.name ?? t('reports.range', { from: i18n.date(period.from, 'short'), to: i18n.date(period.to, 'short') }) })
     return { blob: new Blob([csv], { type: 'text/csv;charset=utf-8' }), filename: `lume-${period.from}-${period.to}.csv`, label }
   }
-  const exportCsv = () => void mail.deliver(csvFile())
+  // Como em Exportar e no backup: com a sessão vencida, a tela tranca e o arquivo não sai.
+  const exportCsv = async () => {
+    if (await sessionLost()) return
+    await mail.deliver(csvFile())
+  }
   const emailCsv = () => void mail.email(csvFile())
 
   return (
@@ -150,7 +178,7 @@ export function Custom({
           {data.reports.map((r) => (
             <span
               key={r.id}
-              className={cn('fx-pop flex items-center rounded-full text-[13.5px] font-medium transition-colors', currentId === r.id ? 'bg-accent text-white' : 'bg-fill-2 text-label hover:bg-fill')}
+              className={cn('fx-pop flex items-center rounded-full text-[13.5px] font-medium transition-colors', currentId === r.id ? 'bg-accent-fill text-white' : 'bg-fill-2 text-label hover:bg-fill')}
             >
               <button type="button" onClick={() => load(r)} aria-pressed={currentId === r.id} className="py-1 pr-1 pl-3">
                 {r.name}
@@ -166,8 +194,11 @@ export function Custom({
       <Card className="fx-rise space-y-3 p-5">
         <div className="flex flex-wrap items-center gap-3">
           <PeriodPicker value={period} onChange={setPeriod} />
-          <div className="flex h-9 items-center gap-2 rounded-[10px] bg-fill-2 pr-1 pl-3 text-[14px]">
-            <span className="text-label-2">{t('reports.groupBy')}</span>
+          {/* Nunca mais larga que o cartão: em espanhol, a 320 px, "Pagado a / Recibido de" a
+              empurrava para fora dele; o nome escolhido termina em "…" e é lido inteiro pelo leitor
+              de tela. */}
+          <div className="flex h-9 max-w-full min-w-0 items-center gap-2 rounded-[10px] bg-fill-2 pr-1 pl-3 text-[14px]">
+            <span className="shrink-0 text-label-2">{t('reports.groupBy')}</span>
             <Select label={t('reports.groupBy')} value={groupBy} options={GROUPS.map((g) => ({ value: g, label: t(`reports.groups.${g}`) }))} placeholder="" onChange={(v) => set('groupBy', v)} />
           </div>
           {filtered && (
@@ -177,7 +208,10 @@ export function Custom({
             </Button>
           )}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Uma coluna que não passa da largura do cartão no celular (sem "grid-cols-1", a busca e as
+            listas a 320 px saíam pela direita do cartão); quatro só com espaço para "Todas as
+            categorias" inteiro. */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <MultiSelect
             label={t('reports.kinds')}
             allLabel={`${t('reports.kinds')}: ${t('common.all').toLowerCase()}`}
@@ -194,58 +228,18 @@ export function Custom({
         </div>
       </Card>
 
-      <Card className="fx-rise overflow-x-auto" style={{ animationDelay: '60ms' }}>
-        <div className="flex flex-wrap items-center gap-2 px-6 pt-5 pb-2">
-          <h3 className="flex-1 text-[16.5px] font-semibold tracking-tight" role="status">
-            {t('reports.results', { count: list.length })}
-          </h3>
-          <Button size="sm" onClick={emailCsv} disabled={list.length === 0 || mail.sending} className="print:hidden">
-            {mail.sending ? <Spinner /> : <LuMail className="size-3.5" aria-hidden />}
-            {t('mail.send')}
-          </Button>
-          <Button size="sm" onClick={exportCsv} disabled={list.length === 0} className="print:hidden">
-            <LuDownload className="size-3.5" aria-hidden />
-            {t('reports.exportCsv')}
-          </Button>
-        </div>
-        {rows.length === 0 ? (
-          <EmptyState title={t('reports.noData')} />
-        ) : (
-          <table className="w-full min-w-[34rem] text-[14px]" aria-label={t('reports.results', { count: list.length })}>
-            <thead>
-              <tr className="border-b border-sep/60 text-left text-[13px] text-label-2">
-                <th scope="col" className="px-6 py-3 font-medium">{t(`reports.groups.${groupBy}`)}</th>
-                <th scope="col" className="px-3 py-3 text-right font-medium">{t('reports.count')}</th>
-                <th scope="col" className="px-3 py-3 text-right font-medium">{t('reports.income')}</th>
-                <th scope="col" className="px-3 py-3 text-right font-medium">{t('reports.expense')}</th>
-                <th scope="col" className="px-6 py-3 text-right font-medium">{t('reports.net')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key} className="border-b border-sep/30 last:border-0 hover:bg-fill-2/50">
-                  <th scope="row" className="max-w-64 truncate px-6 py-3 text-left font-medium">{labelFor(r.key)}</th>
-                  <td className="tabular px-3 py-3 text-right text-label-2">{r.count}</td>
-                  <td className="px-3 py-3 text-right"><Amount cents={r.income} className={r.income ? 'text-income' : 'text-label-3'} /></td>
-                  <td className="px-3 py-3 text-right"><Amount cents={r.expense} className={r.expense ? undefined : 'text-label-3'} /></td>
-                  <td className="px-6 py-3 text-right font-semibold"><Amount cents={r.net} className={r.net < 0 ? 'text-expense' : undefined} /></td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-sep/60 font-semibold">
-                <th scope="row" className="px-6 py-3.5 text-left">{t('common.total')}</th>
-                <td className="tabular px-3 py-3 text-right">{list.length}</td>
-                <td className="px-3 py-3 text-right"><Amount cents={totals.income} className="text-income" /></td>
-                <td className="px-3 py-3 text-right"><Amount cents={totals.expense} /></td>
-                <td className="px-6 py-3.5 text-right"><Amount cents={totals.income - totals.expense} className={totals.income - totals.expense < 0 ? 'text-expense' : undefined} /></td>
-              </tr>
-            </tfoot>
-          </table>
-        )}
-      </Card>
+      <CustomResults
+        count={list.length}
+        rows={rows}
+        groupBy={groupBy}
+        labelFor={labelFor}
+        pageKey={`${JSON.stringify(filters)}|${groupBy}`}
+        sending={mail.sending}
+        onEmail={emailCsv}
+        onExport={exportCsv}
+      />
 
-      <Card className="fx-rise p-3 print:hidden" style={{ animationDelay: '100ms' }}>
+      <Card className="fx-rise p-3 print:hidden">
         <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
           <label htmlFor="report-name" className="sr-only">
             {t('reports.reportName')}
@@ -278,11 +272,11 @@ export function Custom({
             {nameError}
           </p>
         )}
-        <p className="mt-2 px-1 text-[12.5px] text-label-3">
+        <p className="mt-2 px-1 text-[12.5px] text-label-2">
           {period.preset !== 'custom' ? t('reports.relativeHint', { period: t(`reports.presets.${period.preset}`) }) : t('reports.fixedHint')}
         </p>
       </Card>
-      {data.reports.length === 0 && <p className="px-1 text-[13px] text-label-3">{t('reports.noSaved')}</p>}
+      {data.reports.length === 0 && <p className="px-1 text-[13px] text-label-2 print:hidden">{t('reports.noSaved')}</p>}
     </div>
   )
 }

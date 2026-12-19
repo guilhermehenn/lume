@@ -32,6 +32,14 @@ export function Reports() {
   const tab: Tab = tabParam && TABS.includes(tabParam) ? tabParam : 'overview'
   const setTab = (next: Tab) => replaceQuery({ tab: next === 'overview' ? undefined : next })
   const [period, setPeriod] = useState<Period>(() => periodFor('thisMonth'))
+  // Com a tela aberta na virada do dia, "Este mês" e os outros períodos relativos passam para as
+  // datas de hoje, como no Início e na Evolução (antes, depois da meia-noite de 31/12, "Este mês"
+  // continuava em dezembro). Datas escolhidas ficam como estão.
+  const [periodDay, setPeriodDay] = useState(today)
+  if (periodDay !== today) {
+    setPeriodDay(today)
+    if (period.preset !== 'custom') setPeriod(periodFor(period.preset))
+  }
   const [custom, setCustom] = useState<CustomState>(emptyCustom)
   const [year, setYear] = useState(() => defaultTaxYear(availableYears(data), today))
 
@@ -62,18 +70,18 @@ export function Reports() {
         }
       />
       {/* No celular, as cinco abas não cabem lado a lado: vira uma lista de escolha. */}
-      <div className="fx-rise mb-5 sm:hidden" style={{ animationDelay: '40ms' }}>
+      <div className="fx-rise mb-5 sm:hidden">
         <div className="flex h-10 items-center justify-between gap-2 rounded-[11px] bg-fill-2 pr-1 pl-3 text-[14px]">
           <span className="text-label-2">{t('reports.tabLabel')}</span>
           <Select id="reports-tab" label={t('reports.tabLabel')} value={tab} options={tabOptions} placeholder="" onChange={setTab} className="font-semibold" />
         </div>
       </div>
-      <div className="fx-rise mb-5 max-sm:hidden" style={{ animationDelay: '40ms' }}>
+      <div className="fx-rise mb-5 max-sm:hidden">
         <Segmented label={t('reports.title')} value={tab} onChange={setTab} options={tabOptions} />
       </div>
       <div key={tab} className="print-area fx-fade">
         <div className="mb-4 hidden print:block">
-          <h2 className="text-xl font-bold">
+          <h2 className="text-xl font-semibold">
             Lume · {t(`reports.tabs.${tab}`)} · {scope}
           </h2>
           <p className="text-[12px]">{t('reports.generatedAt', { date: i18n.date(today, 'medium') })}</p>

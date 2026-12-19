@@ -12,7 +12,7 @@ from app.core.config import (
 
 
 def _env(tmp_path: Path, **extra: str) -> dict[str, str]:
-    base = {"APP_IGNORE_DOTENV": "1", "APP_DATA_DIR": str(tmp_path / "dados")}
+    base = {"LUME_IGNORE_DOTENV": "1", "LUME_DATA_DIR": str(tmp_path / "dados")}
     base.update(extra)
     return base
 
@@ -28,30 +28,65 @@ def test_padroes(tmp_path):
 
 
 def test_pasta_padrao_usa_nome_do_app(tmp_path):
-    s = load_settings({"APP_IGNORE_DOTENV": "1", "APP_NAME": "MeuApp"})
+    s = load_settings({"LUME_IGNORE_DOTENV": "1", "LUME_NAME": "MeuApp"})
     assert s.data_dir.name == "MeuApp"
 
 
 def test_le_arquivo_env(tmp_path):
     env_file = tmp_path / ".env"
     env_file.write_text(
-        '# comentário\nAPP_PORT=9000\nAPP_DISPLAY_NAME="Minhas Finanças"\nOUTRA=ignorada\n',
+        '# comentário\nLUME_PORT=9000\nLUME_DISPLAY_NAME="Minhas Finanças"\nOUTRA=ignorada\n',
         encoding="utf-8",
     )
     values = read_env_file(env_file)
-    assert values == {"APP_PORT": "9000", "APP_DISPLAY_NAME": "Minhas Finanças"}
+    assert values == {"LUME_PORT": "9000", "LUME_DISPLAY_NAME": "Minhas Finanças"}
+
+
+def test_env_antigo_com_app_continua_valendo_e_o_nome_novo_vence(tmp_path):
+    # Um .env criado antes da 1.4.0 usa APP_; no mesmo arquivo, o nome novo vence.
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "APP_PORT=9000\nAPP_BACKUP_KEEP_DAILY=10\nLUME_BACKUP_KEEP_DAILY=12\n", encoding="utf-8"
+    )
+    assert read_env_file(env_file) == {"LUME_PORT": "9000", "LUME_BACKUP_KEEP_DAILY": "12"}
+
+
+def test_variaveis_app_de_outro_programa_nao_mudam_o_lume(tmp_path):
+    # APP_* no ambiente pode ser de outro app local: nem a porta nem a pasta de dados mudam.
+    s = load_settings(
+        _env(
+            tmp_path,
+            APP_PORT="9999",
+            APP_NAME="Prancheta",
+            APP_DATA_DIR=str(tmp_path / "outro-app"),
+            APP_OPEN_BROWSER="talvez",
+        )
+    )
+    assert s.port == 8765
+    assert s.app_name == "Lume"
+    assert s.data_dir == (tmp_path / "dados").resolve()
+    assert s.open_browser is True
+
+
+def test_endereco_do_navegador(tmp_path):
+    assert load_settings(_env(tmp_path)).browser_host == "auto"
+    for value in ("lume.localhost", "127.0.0.1", "LUME.LOCALHOST"):
+        s = load_settings(_env(tmp_path, LUME_BROWSER_HOST=value))
+        assert s.browser_host == value.lower()
+    with pytest.raises(ConfigError, match="LUME_BROWSER_HOST"):
+        load_settings(_env(tmp_path, LUME_BROWSER_HOST="prancheta.localhost"))
 
 
 @pytest.mark.parametrize(
     "extra",
     [
-        {"APP_PORT": "80"},
-        {"APP_PORT": "abc"},
-        {"APP_NAME": "../fora"},
-        {"APP_NAME": "Finanças"},
-        {"APP_OPEN_BROWSER": "talvez"},
-        {"APP_LOG_LEVEL": "VERBOSE"},
-        {"APP_BACKUP_KEEP_DAILY": "0"},
+        {"LUME_PORT": "80"},
+        {"LUME_PORT": "abc"},
+        {"LUME_NAME": "../fora"},
+        {"LUME_NAME": "Finanças"},
+        {"LUME_OPEN_BROWSER": "talvez"},
+        {"LUME_LOG_LEVEL": "VERBOSE"},
+        {"LUME_BACKUP_KEEP_DAILY": "0"},
     ],
 )
 def test_valores_invalidos(tmp_path, extra):
@@ -74,18 +109,21 @@ def test_detecta_pasta_sincronizada(path):
 
 def test_recusa_banco_em_pasta_sincronizada(tmp_path):
     with pytest.raises(ConfigError):
-        load_settings(_env(tmp_path, APP_DATA_DIR=str(tmp_path / "OneDrive" / "dados")))
+        load_settings(_env(tmp_path, LUME_DATA_DIR=str(tmp_path / "OneDrive" / "dados")))
 
 
 def test_env_example_do_projeto_e_valido():
+    text = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
+    assert "\nAPP_" not in text  # só os nomes novos
     values = read_env_file(PROJECT_ROOT / ".env.example")
-    assert values["APP_NAME"] == "Lume"
-    s = load_settings({"APP_IGNORE_DOTENV": "1", **values})
+    assert values["LUME_NAME"] == "Lume"
+    assert values["LUME_BROWSER_HOST"] == "auto"
+    s = load_settings({"LUME_IGNORE_DOTENV": "1", **values})
     assert s.port == 8765
     assert s.backup_extra_dir is None
 
 
 def test_backup_extra_pode_ficar_na_nuvem(tmp_path):
     extra = tmp_path / "OneDrive" / "backups"
-    s = load_settings(_env(tmp_path, APP_BACKUP_EXTRA_DIR=str(extra)))
+    s = load_settings(_env(tmp_path, LUME_BACKUP_EXTRA_DIR=str(extra)))
     assert s.backup_extra_dir == extra.resolve()

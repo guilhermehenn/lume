@@ -38,12 +38,14 @@ Ao participar, você concorda em seguir o [código de conduta](CODE_OF_CONDUCT.m
 ## Preparar o ambiente
 
 Você vai precisar de Git, [uv](https://docs.astral.sh/uv/) (que instala o Python 3.13) e Node.js 22
-ou mais novo. Os scripts `configurar-windows.bat` e `configurar-macos.command` instalam tudo.
+ou mais novo. Os scripts `configurar-windows.bat`, `configurar-macos.command` e
+`configurar-linux.sh` instalam tudo. Se for mexer num desses scripts (ou criar outro), siga o
+[padrão dos scripts de terminal](docs/scripts.md).
 
 ```bash
 git clone https://github.com/<seu-usuario>/lume.git
 cd lume/backend && uv sync && cd ..
-cd frontend && npm install && npm run build && cd ..
+cd frontend && npm ci && npm run build && cd ..
 ```
 
 O guia completo está em [docs/desenvolvimento.md](docs/desenvolvimento.md).
@@ -105,7 +107,8 @@ npm run build && npm run test:e2e   # para mudanças na interface
 
 Toda correção de erro deve vir com um teste que falhava antes dela. Mudanças na interface devem
 ter teste no navegador (`frontend/tests/e2e/`). Para regras que dependem da data, rode também
-com o relógio fixado: `LUME_E2E_NOW=2027-01-01T10:00:00 npm run test:e2e`.
+com o relógio fixado: `LUME_E2E_NOW=2027-01-01T10:00:00 npm run test:e2e`. Os ajudantes dos testes,
+as regras e as armadilhas conhecidas estão em [docs/testes.md](docs/testes.md).
 
 ## Checklist do pull request
 

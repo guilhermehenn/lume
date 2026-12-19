@@ -1,6 +1,7 @@
 // Estado do formulário de investimento e a conversão para o que model.saveInvestment espera.
 
 import { totalFromQuantity } from '../../lib/money'
+import { INVESTMENT_TYPE_MAP } from '../../data/investments'
 import { primaryBank, type InvestmentInput } from '../../data/model'
 import type {
   CryptoClass,
@@ -74,15 +75,23 @@ export function initialInvestment(data: DataState, editing?: Investment, preset?
   }
 }
 
-/** Quantidade × preço (+ taxas na aplicação, − taxas no resgate). 0 quando falta algum dos dois. */
-export function computedTotal(form: Pick<InvForm, 'operation' | 'quantity' | 'unitPrice' | 'fees'>): number {
-  if (!form.quantity || !form.unitPrice) return 0
-  if (form.operation === 'redemption') return Math.max(0, totalFromQuantity(form.quantity, form.unitPrice) - form.fees)
-  return totalFromQuantity(form.quantity, form.unitPrice, form.fees)
+/**
+ * Quantidade × preço (+ taxas na aplicação, − taxas no resgate). 0 quando falta algum dos dois.
+ * Também 0 quando a tela não mostra esses campos (no rendimento, ou num tipo sem quantidade e
+ * preço): o que ficou neles de antes da troca não vira valor nem sugestão.
+ */
+export function computedTotal(form: Pick<InvForm, 'operation' | 'quantity' | 'unitPrice' | 'fees'> & { type?: InvestmentTypeId }): number {
+  if (!form.quantity || !form.unitPrice || form.operation === 'earning') return 0
+  const fields = form.type ? INVESTMENT_TYPE_MAP[form.type].fields : undefined
+  if (fields && (!fields.includes('quantity') || !fields.includes('unitPrice'))) return 0
+  // Tesouro e ouro não têm o campo de taxas: as que ficaram de outro tipo não entram na conta.
+  const fees = fields && !fields.includes('fees') ? 0 : form.fees
+  if (form.operation === 'redemption') return Math.max(0, totalFromQuantity(form.quantity, form.unitPrice) - fees)
+  return totalFromQuantity(form.quantity, form.unitPrice, fees)
 }
 
 /** Campos que mudam o total calculado. */
-export const TOTAL_FIELDS: (keyof InvForm)[] = ['operation', 'quantity', 'unitPrice', 'fees']
+export const TOTAL_FIELDS: (keyof InvForm)[] = ['operation', 'type', 'quantity', 'unitPrice', 'fees']
 
 export function toInvestmentInput(form: InvForm, base: { amount: number; date: string; note: string }): InvestmentInput {
   return {

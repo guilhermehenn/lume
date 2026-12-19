@@ -14,6 +14,7 @@ limites, o formato do backup e como o esquema evolui.
 - [Formato do backup (JSON)](#formato-do-backup-json)
 - [Backups automáticos](#backups-automáticos)
 - [Migrações](#migrações)
+- [Fechar de repente](#fechar-de-repente)
 - [O que fica no navegador](#o-que-fica-no-navegador)
 - [Banco interno legado (lume.db)](#banco-interno-legado-lumedb)
 
@@ -23,8 +24,9 @@ limites, o formato do backup e como o esquema evolui.
 |---|---|
 | Windows | `%LOCALAPPDATA%\Lume\` |
 | macOS | `~/Library/Application Support/Lume/` |
+| Linux | `~/.local/share/Lume/` (ou `$XDG_DATA_HOME/Lume/`) |
 
-A pasta pode ser trocada com `APP_DATA_DIR` no `.env` (veja [Operação](operacao.md#configuração-env)).
+A pasta pode ser trocada com `LUME_DATA_DIR` no `.env` (veja [Operação](operacao.md#configuração-env)).
 O app **recusa** pastas sincronizadas (OneDrive, iCloud Drive, Dropbox, Google Drive): a
 sincronização pode corromper um SQLite aberto.
 
@@ -39,8 +41,16 @@ Lume/
 │   └── *.db                 backups do banco interno legado
 ├── lume.db                  banco interno legado (v0.2)
 ├── cache/                   cotações e notícias
-└── logs/                    registros do servidor
+├── tmp/                     cópias de trabalho do pacote de backup (somem ao terminar)
+├── logs/                    registros do servidor
+├── instancia.lock           trava: um processo por vez nesta pasta (o app, o setup, um restore)
+└── instancia.json           porta do app aberto (some ao fechar)
 ```
+
+A trava é do sistema operacional e some sozinha quando o processo termina, mesmo se ele cair. Um
+segundo clique no iniciar vê a trava e abre o navegador no app que já está rodando, e o setup, o
+`restore` e o `redefinir-senha` param com o aviso de que o Lume está aberto
+(`backend/app/core/instance.py`).
 
 `<id>` é um UUID em hexadecimal, sem hífens (32 caracteres). O servidor confere esse formato
 (`^[0-9a-f]{32}$`) antes de usar o id num caminho.
@@ -57,9 +67,9 @@ padrão do Python (`backend/app/vaults/store.py`).
 | Integridade | `foreign_keys=ON` em toda conexão; chaves estrangeiras conferidas no `COMMIT` |
 | Concorrência | `busy_timeout` de 10 s; gravações com `BEGIN IMMEDIATE` |
 | Marca do arquivo | `PRAGMA application_id = 0x4C554D45` ("LUME") |
-| Versão do esquema | `PRAGMA user_version` (atual: **2**) |
+| Versão do esquema | `PRAGMA user_version` (atual: **5**) |
 | Permissão | só o usuário dono do arquivo (macOS) |
-| Criação | atômica: grava `<id>.creating` e só renomeia para `<id>.db` quando está pronto e fechado |
+| Criação | atômica: grava `<id>.creating`, manda o arquivo inteiro para o disco e só então renomeia para `<id>.db` (e grava a pasta, no macOS e no Linux) |
 
 Um cofre é um documento: copiar, mover ou fazer backup é mexer num arquivo. Qualquer ferramenta
 de SQLite consegue abri-lo (veja [Segurança](seguranca.md#limites-conhecidos)).
@@ -86,7 +96,7 @@ O dono do cofre (uma linha).
 | `id` | TEXT PK | |
 | `first_name`, `last_name` | TEXT | |
 | `email` | TEXT | e-mail de acesso |
-| `photo` | TEXT | imagem JPEG, PNG ou WebP em `data:` URL, até 300 KB |
+| `photo` | TEXT | imagem JPEG, PNG ou WebP em `data:` URL, até 300 KB; o conteúdo tem de ser do tipo declarado |
 | `password_hash` | TEXT | scrypt, com sal e parâmetros |
 | `key_wrap` | TEXT | chave de dados embrulhada pela senha (AES-GCM) |
 | `recovery_hash`, `recovery_wrap` | TEXT | hash do código de recuperação e a chave de dados embrulhada por ele |
@@ -100,8 +110,9 @@ Chave → valor em JSON. Uma linha por configuração (veja [Configurações do 
 ### `mail_settings`
 
 E-mail de envio de relatórios (no máximo uma linha, `id = 1`): `provider`, `host`, `port`,
-`security` (`starttls`, `ssl` ou `none`), `username`, `from_name`, `password_enc` (senha de app
-criptografada com a chave de dados) e `updated_at`.
+`security` (`starttls`, `ssl` ou `none`), `username`, `from_name` (até 60), `password_enc` (senha de
+app criptografada com a chave de dados) e `updated_at`. Remover o e-mail apaga a linha e grava
+`email_copies = false` em `settings`, na mesma transação.
 
 ### `banks`
 
@@ -140,9 +151,12 @@ criptografada com a chave de dados) e `updated_at`.
 | `counterparty` | TEXT | quem pagou ou recebeu, até 120 caracteres |
 | `payment_method` | TEXT | só em despesa: `pix`, `debit`, `credit`, `boleto`, `cash`, `transfer` |
 | `note` | TEXT | até 500 caracteres |
+| `purchase_id` | TEXT FK → `purchases` | só nas parcelas de uma compra no cartão (v1.2.0) |
+| `installment` | INTEGER | só nas parcelas: o número da parcela (1 a 48); vem junto com `purchase_id` |
 | `created_at`, `updated_at` | TEXT | |
 
-Índices: `date`, `bank_id`, `category_id`.
+Índices: `date`, `bank_id`, `category_id` e um único em (`purchase_id`, `installment`), para a
+mesma parcela não aparecer duas vezes. Uma parcela é sempre uma despesa.
 
 ### `investments`
 
@@ -155,7 +169,7 @@ criptografada com a chave de dados) e `updated_at`.
 | `date` | TEXT | `AAAA-MM-DD` |
 | `bank_id` | TEXT FK → `banks` | banco ou corretora |
 | `asset` | TEXT | nome ou código do ativo, até 80 caracteres |
-| `quantity` | REAL | cotas; obrigatória nos tipos por cotas |
+| `quantity` | REAL | cotas; obrigatória nos tipos por cotas; de 0,00000001 até abaixo de 1 quatrilhão (`MIN_QUANTITY` e `MAX_QUANTITY`, os mesmos no navegador) |
 | `unit_price`, `fees`, `tax_withheld` | INTEGER | centavos |
 | `issuer`, `issuer_cnpj` | TEXT | emissor e CNPJ (numérico ou alfanumérico) |
 | `indexer`, `rate`, `maturity` | TEXT | renda fixa: `cdi`, `ipca`, `prefixed`, `selic`, `other`; taxa; vencimento |
@@ -170,7 +184,95 @@ criptografada com a chave de dados) e `updated_at`.
 
 Relatórios salvos: `id`, `name` (até 60, único), `filters` (JSON: período, `preset`, tipos,
 bancos, categorias, texto), `group_by` (`category`, `bank`, `month`, `counterparty`) e
-`created_at`.
+`created_at`. Os bancos e categorias do filtro existem: o servidor recusa gravar um relatório com
+o que não existe e excluir um banco ou uma categoria que um relatório ainda filtra (fora de
+restaurações, para backups antigos voltarem como eram).
+
+### `reminders`
+
+Lembretes de contas a pagar e a receber (v1.1.0). Não apontam para banco nem categoria: viram
+lançamento só quando são pagos (o lançamento e o lembrete mudam na mesma gravação).
+
+| Coluna | Tipo | Regra |
+|---|---|---|
+| `id` | TEXT | UUID |
+| `kind` | TEXT | `expense` (a pagar) ou `income` (a receber) |
+| `title` | TEXT | 1 a 60 caracteres |
+| `counterparty` | TEXT | opcional, até 120 caracteres |
+| `amount` | INTEGER | centavos, maior que zero; vazio = valor a definir |
+| `paid_amount` | INTEGER | só na conta única com valor: o que já foi pago por partes (até `amount`) |
+| `repeat` | TEXT | `once`, `monthly` ou `installments` |
+| `due_date` | TEXT | próximo vencimento (`AAAA-MM-DD`); obrigatório fora de `once` |
+| `due_day` | INTEGER | dia combinado (1 a 31): o vencimento num mês curto cai no último dia |
+| `installments` | INTEGER | só no parcelado: 2 a 420 |
+| `paid` | INTEGER | só no parcelado: parcelas pagas (0 ao total) |
+| `note` | TEXT | até 500 caracteres |
+| `done_at` | TEXT | concluído (pago, recebido ou encerrado) |
+| `created_at`, `updated_at` | TEXT | |
+
+As regras de forma (vencimento no que se repete, parcelas só no parcelado, `paid_amount` só na
+conta única) valem sempre, inclusive em backups; a do dia combinado bater com o vencimento vale nas
+gravações novas.
+
+### `transfers`
+
+Transferências entre contas (v1.3.0): saque (banco → carteira), depósito (carteira → banco) ou entre
+contas. Não são despesa nem receita: o saldo de cada banco conta a saída e a entrada.
+
+| Coluna | Tipo | Regra |
+|---|---|---|
+| `id` | TEXT PK | |
+| `amount` | INTEGER | centavos, maior que zero (`CHECK`) |
+| `date` | TEXT | `AAAA-MM-DD`, de 1900 a 2199 |
+| `from_bank_id` | TEXT FK → `banks` | de onde sai |
+| `to_bank_id` | TEXT FK → `banks` | para onde vai; diferente de `from_bank_id` (`CHECK`) |
+| `note` | TEXT | até 500 caracteres |
+| `created_at`, `updated_at` | TEXT | |
+
+Índices: `date`, `from_bank_id`, `to_bank_id`. Excluir um banco com transferências é recusado; o
+app faz a junção antes (veja [Funcionalidades](funcionalidades.md#bancos)). A Carteira é um banco
+comum do tipo `cash` (dinheiro em espécie), sem código.
+
+### `cards`
+
+Cartões de crédito (v1.2.0).
+
+| Coluna | Tipo | Regra |
+|---|---|---|
+| `id` | TEXT PK | |
+| `name` | TEXT | 1 a 60 caracteres, único (sem diferenciar acentos e maiúsculas) |
+| `bank_id` | TEXT FK → `banks` | banco que paga a fatura; as parcelas são lançadas nele |
+| `closing_day`, `due_day` | INTEGER | dia do fechamento e do vencimento, de 1 a 31 |
+| `credit_limit` | INTEGER | centavos; opcional |
+| `color` | TEXT | `#RRGGBB` |
+| `created_at`, `updated_at` | TEXT | |
+
+### `purchases`
+
+Compras no cartão, à vista ou parceladas (v1.2.0). As parcelas são lançamentos em `transactions`
+com `purchase_id` e `installment`.
+
+| Coluna | Tipo | Regra |
+|---|---|---|
+| `id` | TEXT PK | |
+| `card_id` | TEXT FK → `cards` | |
+| `counterparty` | TEXT | até 120 caracteres |
+| `category_id` | TEXT FK → `categories` | categoria de despesa |
+| `amount` | INTEGER | total em centavos, maior que zero; precisa dar pelo menos 1 centavo por parcela |
+| `installments` | INTEGER | 1 a 48 |
+| `first_installment` | INTEGER | a primeira parcela lançada (as anteriores foram pagas antes do Lume): 1 ao total |
+| `purchase_date` | TEXT | `AAAA-MM-DD` |
+| `invoice` | TEXT | `AAAA-MM`: a fatura (mês do vencimento) da parcela 1. O app não grava uma fatura que fechou antes de `purchase_date` (a anterior à da data só no dia do fechamento); o servidor não confere isso, para cofres e backups antigos com esse caso continuarem abrindo |
+| `anticipated` | TEXT | `AAAA-MM`: fatura para onde as parcelas seguintes foram antecipadas; vazio se não houve |
+| `note` | TEXT | até 500 caracteres |
+| `created_at`, `updated_at` | TEXT | |
+
+Índice: `card_id`. O servidor confere, em toda gravação e em backups, que as parcelas de cada
+compra ficam entre `first_installment` e `installments`, sem repetir (índice único), todas
+despesas, e que nenhuma parcela aponta para uma compra que não existe. Que não falte nenhuma
+parcela, quem garante é o app: o servidor não confere. Excluir um cartão com compras, uma compra com
+parcelas ou o banco de um cartão é recusado; o app faz isso antes (as parcelas viram despesas
+comuns, ou vão para o banco escolhido).
 
 ## Formatos
 
@@ -187,7 +289,10 @@ bancos, categorias, texto), `group_by` (`category`, `bank`, `month`, `counterpar
 
 Os mesmos tetos valem ao gravar, ao criar um cofre com dados e ao restaurar um backup, para que
 todo cofre possa ser exportado e restaurado (`MAX_ITEMS` em `backend/app/vaults/models.py` e em
-`frontend/src/data/backup.ts`).
+`frontend/src/data/backup.ts`). As folhas conferem o teto antes de gravar (`LIMITS` em
+`frontend/src/data/model.ts`, com um teste no back-end que compara os números; as parcelas de uma
+compra no cartão contam como lançamentos): no teto, avisam e não gravam, em vez de mostrar "salvo" e
+perder o registro quando o servidor recusa.
 
 | Coleção | Máximo por cofre |
 |---|---|
@@ -196,6 +301,10 @@ todo cofre possa ser exportado e restaurado (`MAX_ITEMS` em `backend/app/vaults/
 | Lançamentos | 200.000 |
 | Operações de investimento | 100.000 |
 | Relatórios salvos | 200 |
+| Lembretes | 2.000 |
+| Cartões | 50 |
+| Compras no cartão | 20.000 (cada uma com até 48 parcelas) |
+| Transferências | 100.000 |
 
 | Outro limite | Valor |
 |---|---|
@@ -236,7 +345,11 @@ Gerado em **Configurações → Fazer backup** ou **Exportar → Cópia de segur
     "categories": [],
     "transactions": [],
     "investments": [],
-    "reports": []
+    "reports": [],
+    "reminders": [],
+    "cards": [],
+    "purchases": [],
+    "transfers": []
   },
   "settings": {
     "language": "pt",
@@ -251,12 +364,14 @@ Gerado em **Configurações → Fazer backup** ou **Exportar → Cópia de segur
 
 - Os registros seguem as colunas das [tabelas](#tabelas), em `camelCase`.
 - `format` só muda se o arquivo deixar de ser compatível. A leitura exige `"app": "lume"`.
+- Backups de antes da v1.1.0 não têm `reminders`, os de antes da v1.2.0 não têm `cards` nem
+  `purchases`, e os de antes da v1.3.0 não têm `transfers`: restauram com essas listas vazias.
 - O arquivo é conferido inteiro (tipos, limites, referências entre bancos, categorias e
   lançamentos) antes de qualquer gravação. Antes de trocar os dados, o servidor faz uma cópia
   verificada do cofre.
 - O backup **não** contém o dono, a senha, o código de recuperação nem o e-mail de envio: ele
-  pode ser restaurado em qualquer cofre. Configurações inválidas no arquivo são ignoradas; os
-  dados, não: um arquivo com dados inválidos é recusado inteiro.
+  pode ser restaurado em qualquer cofre. Uma configuração inválida no arquivo é ignorada sozinha
+  (as outras valem); os dados, não: um arquivo com dados inválidos é recusado inteiro.
 
 ## Backups automáticos
 
@@ -275,8 +390,10 @@ renomeados para o nome final.
 | Antes de excluir o cofre | `before-delete` |
 
 **Retenção:** os 3 mais recentes, mais o último de cada um dos 7 últimos dias e o último de cada
-uma das 4 últimas semanas (`APP_BACKUP_KEEP_DAILY`, `APP_BACKUP_KEEP_WEEKLY`). Uma cópia extra
-pode ir para outra pasta (`APP_BACKUP_EXTRA_DIR`).
+uma das 4 últimas semanas (`LUME_BACKUP_KEEP_DAILY`, `LUME_BACKUP_KEEP_WEEKLY`). Uma cópia extra
+pode ir para outra pasta (`LUME_BACKUP_EXTRA_DIR`). Cópias no mesmo segundo levam um número no fim
+do motivo (`-2`, `-3`…), em sequência entre todos os motivos; a ordem (a mais recente, a
+retenção) segue a hora e esse número, nunca a ordem alfabética do nome.
 
 ## Migrações
 
@@ -287,6 +404,9 @@ O esquema evolui por migrações numeradas no dicionário `_MIGRATIONS` de
 |---|---|---|
 | 1 | 0.3.0 | Esquema inicial |
 | 2 | 0.3.1 | Colunas do código de recuperação, índice do banco principal único, `application_id` |
+| 3 | 1.1.0 | Tabela `reminders` (lembretes de contas a pagar e a receber) |
+| 4 | 1.2.0 | Tabelas `cards` e `purchases`; colunas `purchase_id` e `installment` em `transactions` |
+| 5 | 1.3.0 | Tabela `transfers` (saques, depósitos e transferências entre contas) |
 
 Regras:
 
@@ -297,19 +417,65 @@ Regras:
 
 Como escrever uma migração: [Desenvolvimento](desenvolvimento.md#mudar-o-formato-do-cofre).
 
+## Fechar de repente
+
+Fechar a janela do terminal, matar o processo, desligar o computador pelo botão ou a energia
+cair, em qualquer momento, não quebra nada. Na volta, o Lume abre normalmente e os dados estão
+como na última gravação confirmada. Cada caso tem um teste que mata um processo de verdade no
+ponto exato (`backend/tests/test_crash.py`).
+
+| No meio de… | O que garante | O que sobra, e quem limpa |
+|---|---|---|
+| Uma gravação num cofre | cada gravação é uma transação do SQLite (`BEGIN IMMEDIATE`) em modo WAL com `synchronous=FULL`: ou entra inteira, ou nada entra. Uma gravação confirmada já está no disco | nada; o SQLite descarta a parte não confirmada ao abrir |
+| Uma migração de cofre | cada versão (os comandos e o `user_version`) é uma transação só | nada; na abertura seguinte a migração roda de novo, com backup antes |
+| Uma migração do `lume.db` | a atualização inteira é uma transação, inclusive `CREATE`/`ALTER` (o `app/data/db.py` abre a transação de verdade no SQLite) | nada; a abertura seguinte migra de novo |
+| A criação de um cofre | o arquivo é montado como `<id>.creating` e só vira `<id>.db` completo | o `.creating`, apagado ao abrir o Lume |
+| Um backup ou a cópia extra | gravados como `.partial`, conferidos, mandados para o disco e só então renomeados | o `.partial`, apagado ao abrir o Lume (depois de uma hora) |
+| O pacote de backup | o `.zip.partial` só ganha o nome final depois de conferido; as cópias de trabalho ficam em `tmp/`, dentro da pasta de dados | o `.zip.partial` e a pasta de `tmp/`, apagados no pacote seguinte e ao abrir o Lume (depois de uma hora) |
+| A restauração de um backup | a cópia sobre o arquivo atual é uma transação do SQLite; antes, o estado atual vira um backup `pre-restore` | nada |
+| A gravação do cache, do `.env` ou de `instancia.json` | arquivo temporário completo e troca de nome (para arquivos novos, `backend/app/core/files.py`) | o `.tmp`, apagado ao abrir o Lume (depois de uma hora) |
+| A trava `instancia.lock` | é do sistema operacional e some com o processo | o próximo iniciar assume a pasta |
+
+Sobras com menos de uma hora ficam: podem ser de outro processo trabalhando agora (o script de
+backup com o app aberto). Elas nunca são lidas como dados; só ocupam espaço até a limpeza.
+
+No macOS e no Linux, fechar a janela do terminal (o sinal `SIGHUP`) ou um `kill` (`SIGTERM`)
+encerra o servidor como o Ctrl+C: o que está em andamento termina (até 10 s) antes de sair, e a
+trava e o `instancia.json` são liberados. No Windows, o sistema encerra o
+processo logo depois de a janela fechar; ali vale a garantia das transações.
+
+**No navegador**, cada mudança vai para o servidor na hora. Se o Lume fechar com uma aba aberta,
+a aba guarda o que ainda não foi gravado, avisa que o Lume não responde e tenta de novo, cada vez
+mais devagar. Quando o Lume volta, a aba pede para entrar de novo no cofre (as sessões ficam só na
+memória do servidor) e, ao entrar, grava o que faltava. Fechar a aba com algo pendente pede
+confirmação. O que se perde é só o que foi digitado depois de o Lume fechar, se o navegador também
+fechar sem dar tempo de avisar (o computador desligado, por exemplo).
+
 ## O que fica no navegador
 
 O navegador (`localStorage`) guarda só o que é útil antes de entrar num cofre:
 
 | Chave | Conteúdo |
 |---|---|
-| `lume.prefs.v1` | idioma e tema da tela de entrada |
-| `lume.lastEmail.<id>` | último e-mail usado em cada cofre |
+| `lume.prefs.v1` | idioma e tema da tela de entrada (também a que aparece quando a sessão vence) |
+| `lume.lastEmail.<id>` | último e-mail usado em cada cofre; sai ao excluir o cofre por esta aba |
 | `lume.data.v1`, `lume.settings.v1` | dados da v0.2, nunca apagados; usados só para importar ao criar um cofre |
+| `lume.data.v1.importedTo` | para qual cofre os dados da v0.2 já foram trazidos |
+| `lume.data.corrupt.<…>` | cópias que a v0.2 guardava quando não conseguia ler os dados; lidas na importação |
+
+As abas abertas se avisam pelos canais `lume.vault` e `lume.session` (`BroadcastChannel`), que não
+guardam nada.
+
+O navegador guarda isso **por endereço**. Desde a versão 1.4.0 o Lume abre em
+`http://lume.localhost:8765` (ou `http://localhost:8765`, no Safari), então, na primeira vez, a tela
+de entrada começa com o idioma e o tema padrão e sem o último e-mail. Os dados da v0.2 continuam
+no endereço em que foram gravados: quem ainda não os trouxe para um cofre deve abrir
+`http://127.0.0.1:8765` (que continua abrindo o Lume) e criar o cofre por lá.
 
 ## Banco interno legado (`lume.db`)
 
 O `lume.db` (SQLModel + Alembic, em `backend/app/data/`) vem da v0.2 e continua sendo criado,
-migrado e copiado como antes. **Os dados do app não ficam nele**: ficam nos cofres. Ele guarda
+migrado e copiado como antes, com as mesmas garantias dos cofres: WAL, `synchronous=FULL` e
+migrações numa transação só (veja [Fechar de repente](#fechar-de-repente)). **Os dados do app não ficam nele**: ficam nos cofres. Ele guarda
 modelos de compras parceladas e transferências que ainda não chegaram aos cofres e será revisto
 quando essas funções entrarem no [roteiro](../README.md#roteiro).

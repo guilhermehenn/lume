@@ -1,9 +1,10 @@
 // Cálculos sobre os dados: saldos, resumos, relatórios e posição dos investimentos.
 // Funções puras, testadas em tests/unit/selectors.test.ts.
 
-import { inRange, monthOf, type ISODate, type MonthKey } from '../lib/dates'
+import { inRange, monthOf, monthRange, type ISODate, type MonthKey } from '../lib/dates'
+import { monthsBetween } from '../lib/period'
 import { normalize } from '../lib/text'
-import { INVESTMENT_TYPE_MAP, positionKey } from './investments'
+import { INVESTMENT_TYPE_MAP, positionKey, tracksQuantity } from './investments'
 import type {
   Category,
   DataState,
@@ -16,11 +17,15 @@ import type {
   ReportFilters,
   ReportGroupBy,
   Transaction,
+  Transfer,
 } from './types'
 
 // ---------------------------------------------------------------- saldos
 
-/** Saldo de cada banco: inicial + receitas − despesas − aplicações + resgates + rendimentos. */
+/**
+ * Saldo de cada banco: inicial + receitas − despesas − aplicações + resgates + rendimentos, e as
+ * transferências (saem de um, entram no outro).
+ */
 export function bankBalances(state: DataState, upTo?: ISODate): Map<ID, number> {
   const balances = new Map<ID, number>(state.banks.map((b) => [b.id, b.initialBalance]))
   const add = (id: ID, value: number) => balances.set(id, (balances.get(id) ?? 0) + value)
@@ -31,6 +36,11 @@ export function bankBalances(state: DataState, upTo?: ISODate): Map<ID, number> 
   for (const i of state.investments) {
     if (upTo && i.date > upTo) continue
     add(i.bankId, i.operation === 'contribution' ? -i.amount : i.amount)
+  }
+  for (const r of state.transfers ?? []) {
+    if (upTo && r.date > upTo) continue
+    add(r.fromBankId, -r.amount)
+    add(r.toBankId, r.amount)
   }
   return balances
 }
@@ -58,16 +68,27 @@ export function balanceOverview(state: DataState, today: ISODate): BalanceOvervi
   }
   for (const t of state.transactions) add(t.bankId, t.kind === 'income' ? t.amount : -t.amount, t.date)
   for (const i of state.investments) add(i.bankId, i.operation === 'contribution' ? -i.amount : i.amount, i.date)
+  // Transferência: mexe no saldo de cada banco, não no total (a futura não muda o previsto nem conta).
+  for (const r of state.transfers ?? []) {
+    if (r.date > today) continue
+    byBank.set(r.fromBankId, (byBank.get(r.fromBankId) ?? 0) - r.amount)
+    byBank.set(r.toBankId, (byBank.get(r.toBankId) ?? 0) + r.amount)
+  }
   let total = 0
   for (const value of byBank.values()) total += value
   return { byBank, total, projected: total + future, futureCount }
 }
 
-/** Quantos lançamentos e operações de investimento cada banco tem, numa passada só. */
-export function bankUsageCounts(state: Pick<DataState, 'transactions' | 'investments'>): Map<ID, number> {
+/** Quantos lançamentos, operações de investimento e transferências cada banco tem, numa passada só. */
+export function bankUsageCounts(state: Pick<DataState, 'transactions' | 'investments'> & { transfers?: Transfer[] }): Map<ID, number> {
   const counts = new Map<ID, number>()
-  for (const t of state.transactions) counts.set(t.bankId, (counts.get(t.bankId) ?? 0) + 1)
-  for (const i of state.investments) counts.set(i.bankId, (counts.get(i.bankId) ?? 0) + 1)
+  const add = (id: ID) => counts.set(id, (counts.get(id) ?? 0) + 1)
+  for (const t of state.transactions) add(t.bankId)
+  for (const i of state.investments) add(i.bankId)
+  for (const r of state.transfers ?? []) {
+    add(r.fromBankId)
+    add(r.toBankId)
+  }
   return counts
 }
 
@@ -133,6 +154,28 @@ export function periodSummary(state: DataState, from?: ISODate, to?: ISODate): P
     savingsRate: income > 0 ? Math.round((balance / income) * 1000) / 10 : null,
     count,
   }
+}
+
+export interface MonthlyAverages {
+  income: number
+  expense: number
+  /** Meses que entraram na conta. */
+  months: number
+}
+
+/**
+ * Média por mês de receitas e despesas do período (visão geral de Relatórios). Só com 2 meses ou
+ * mais, e contando só os meses que já começaram (até o de `today`), com os valores desses meses: o
+ * agendado para os meses seguintes fica de fora, para não inflar a média.
+ */
+export function monthlyAverages(state: DataState, from: ISODate, to: ISODate, today: ISODate): MonthlyAverages | null {
+  const months = monthsBetween(from, to)
+  const thisMonth = monthOf(today)
+  const elapsed = months.filter((m) => m <= thisMonth).length
+  if (months.length < 2 || elapsed === 0) return null
+  const end = monthRange(thisMonth).to
+  const sums = periodSummary(state, from, to > end ? end : to)
+  return { income: Math.round(sums.income / elapsed), expense: Math.round(sums.expense / elapsed), months: elapsed }
 }
 
 // ---------------------------------------------------------------- agrupamentos
@@ -285,8 +328,8 @@ export interface CounterpartyMemory {
 }
 
 /**
- * Uma passada pelos lançamentos do tipo monta as sugestões e o "lembrar" por nome.
- * Antes eram duas funções, e a do "lembrar" percorria todos os lançamentos a cada tecla.
+ * Uma passada pelos lançamentos do tipo monta as sugestões e o "lembrar" por nome, para não
+ * percorrer todos os lançamentos a cada tecla.
  */
 export function counterpartyMemory(state: DataState, kind: Kind, limit = 50): CounterpartyMemory {
   const byName = new Map<string, { label: string; count: number; last: Transaction }>()
@@ -321,14 +364,21 @@ export function counterpartyMemory(state: DataState, kind: Kind, limit = 50): Co
 export type Entry =
   | { entryKind: 'expense' | 'income'; id: ID; date: ISODate; amount: number; createdAt: string; tx: Transaction }
   | { entryKind: 'investment'; id: ID; date: ISODate; amount: number; createdAt: string; inv: Investment }
+  | { entryKind: 'transfer'; id: ID; date: ISODate; amount: number; createdAt: string; tr: Transfer }
 
-function toEntry(x: Transaction | Investment, isTx: boolean): Entry {
-  if (isTx) {
-    const tx = x as Transaction
-    return { entryKind: tx.kind, id: tx.id, date: tx.date, amount: tx.amount, createdAt: tx.createdAt, tx }
-  }
-  const inv = x as Investment
-  return { entryKind: 'investment', id: inv.id, date: inv.date, amount: inv.amount, createdAt: inv.createdAt, inv }
+type Source = { source: 'tx'; item: Transaction } | { source: 'inv'; item: Investment } | { source: 'tr'; item: Transfer }
+
+export const txEntry = (tx: Transaction): Entry => ({ entryKind: tx.kind, id: tx.id, date: tx.date, amount: tx.amount, createdAt: tx.createdAt, tx })
+export const invEntry = (inv: Investment): Entry => ({ entryKind: 'investment', id: inv.id, date: inv.date, amount: inv.amount, createdAt: inv.createdAt, inv })
+export const transferEntry = (tr: Transfer): Entry => ({ entryKind: 'transfer', id: tr.id, date: tr.date, amount: tr.amount, createdAt: tr.createdAt, tr })
+
+function toEntry(x: Source): Entry {
+  return x.source === 'tx' ? txEntry(x.item) : x.source === 'inv' ? invEntry(x.item) : transferEntry(x.item)
+}
+
+/** O registro por trás da linha (o lançamento, a operação ou a transferência). */
+export function entryRecord(entry: Entry): Transaction | Investment | Transfer {
+  return entry.entryKind === 'investment' ? entry.inv : entry.entryKind === 'transfer' ? entry.tr : entry.tx
 }
 
 export interface HomeEntries {
@@ -344,7 +394,7 @@ export interface HomeEntries {
  * aparecer. Com 100 mil lançamentos, ordenar a lista inteira levava ~145 ms a cada gravação.
  */
 export function homeEntries(state: DataState, today: ISODate, limit = 6, upcomingLimit = 3): HomeEntries {
-  type Item = { date: ISODate; createdAt: string; source: Transaction | Investment; isTx: boolean }
+  type Item = { date: ISODate; createdAt: string; from: Source }
   const recent: Item[] = []
   const upcoming: Item[] = []
   let upcomingCount = 0
@@ -357,24 +407,25 @@ export function homeEntries(state: DataState, today: ISODate, limit = 6, upcomin
     list.splice(at, 0, item)
     if (list.length > max) list.pop()
   }
-  const consider = (source: Transaction | Investment, isTx: boolean) => {
-    const item = { date: source.date, createdAt: source.createdAt, source, isTx }
-    if (source.date > today) {
+  const consider = (from: Source) => {
+    const item = { date: from.item.date, createdAt: from.item.createdAt, from }
+    if (item.date > today) {
       upcomingCount++
       keep(upcoming, item, upcomingLimit, sooner)
     } else keep(recent, item, limit, newer)
   }
-  for (const t of state.transactions) consider(t, true)
-  for (const i of state.investments) consider(i, false)
+  for (const item of state.transactions) consider({ source: 'tx', item })
+  for (const item of state.investments) consider({ source: 'inv', item })
+  for (const item of state.transfers ?? []) consider({ source: 'tr', item })
   return {
-    recent: recent.map((i) => toEntry(i.source, i.isTx)),
-    upcoming: upcoming.map((i) => toEntry(i.source, i.isTx)),
+    recent: recent.map((i) => toEntry(i.from)),
+    upcoming: upcoming.map((i) => toEntry(i.from)),
     upcomingCount,
   }
 }
 
 export function allEntries(state: DataState): Entry[] {
-  const entries: Entry[] = [...state.transactions.map((tx) => toEntry(tx, true)), ...state.investments.map((inv) => toEntry(inv, false))]
+  const entries: Entry[] = [...state.transactions.map(txEntry), ...state.investments.map(invEntry), ...(state.transfers ?? []).map(transferEntry)]
   return entries.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
 }
 
@@ -405,6 +456,14 @@ export function isOpenPosition(p: Position): boolean {
   return p.cost > 0 || p.quantity > 0
 }
 
+/**
+ * Ordem das operações: data e, no mesmo dia, a ordem em que foram feitas. Datas e horários são
+ * texto ISO, que se compara direto, na mesma ordem e mais rápido que `localeCompare`.
+ */
+export function byDateThenCreation(a: Pick<Investment, 'date' | 'createdAt'>, b: Pick<Investment, 'date' | 'createdAt'>): number {
+  return a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0
+}
+
 /** Quantidades com até 8 casas (cripto): sem isso, somas de 0,1 + 0,2 deixam resto. */
 const roundQuantity = (q: number) => Math.round(q * 1e8) / 1e8
 
@@ -414,16 +473,20 @@ const roundQuantity = (q: number) => Math.round(q * 1e8) / 1e8
  * - Com quantidade (ações, FII, Tesouro, cripto…): a venda baixa o custo médio das unidades
  *   vendidas e o resto vira resultado. Vender mais do que havia em carteira (compra antiga que
  *   não foi lançada): só a parte que existia entra no resultado; o resto não tem custo conhecido.
- * - Sem quantidade (CDB, LCI, poupança, fundos…): o resgate baixa o custo; o que passar do custo
- *   é ganho realizado (antes, um CDB aplicado em 1.000 e resgatado em 1.100 não mostrava ganho).
+ * - Fundos com a quantidade de cotas em todas as aplicações: o mesmo, pelas cotas. Baixar pelo
+ *   valor deixaria um custo "preso" na carteira (e no pacote do IR) ao resgatar todas as cotas com
+ *   prejuízo, e baixaria custo demais num resgate parcial com ganho.
+ * - Sem quantidade (CDB, LCI, poupança, previdência, fundos sem cotas…): o resgate baixa o custo;
+ *   o que passar do custo é ganho realizado.
+ * - Um resgate pelo valor que zera o custo encerra a posição, mesmo com quantidade anotada.
  *
  * `upTo`: só operações até essa data (a tela usa hoje: operação agendada não entra ainda).
  */
 export function investmentPositions(state: DataState, upTo?: ISODate): Position[] {
-  const sorted = [...state.investments]
-    .filter((i) => !upTo || i.date <= upTo)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))
+  const sorted = [...state.investments].filter((i) => !upTo || i.date <= upTo).sort(byDateThenCreation)
   const map = new Map<string, Position>()
+  /** Fundos com alguma aplicação sem cotas: a posição inteira é calculada pelo valor. */
+  const withoutShares = new Set<string>()
   for (const inv of sorted) {
     const key = positionKey(inv)
     const p =
@@ -444,17 +507,25 @@ export function investmentPositions(state: DataState, upTo?: ISODate): Position[
         last: inv,
       } satisfies Position)
     const quantityBased = INVESTMENT_TYPE_MAP[inv.type].quantityBased
+    // Fundo: as cotas valem enquanto todas as aplicações as tiverem.
+    if (!quantityBased && inv.operation === 'contribution' && !inv.quantity) {
+      withoutShares.add(key)
+      p.quantity = 0
+    }
+    const byQuantity = tracksQuantity(inv.type) && !withoutShares.has(key)
     if (inv.operation === 'contribution') {
       p.contributions += inv.amount
       p.cost += inv.amount
-      if (quantityBased && inv.quantity) p.quantity = roundQuantity(p.quantity + inv.quantity)
+      if (byQuantity && inv.quantity) p.quantity = roundQuantity(p.quantity + inv.quantity)
     } else if (inv.operation === 'redemption') {
       p.redemptions += inv.amount
-      // Sem quantidade: renda fixa, ou operação antiga de ativo por cotas gravada antes de a
-      // quantidade ser obrigatória (cofres e backups anteriores à v0.3.5). Baixa pelo valor.
-      if (!quantityBased || !inv.quantity) {
+      // Pelo valor: renda fixa, fundo sem cotas, ou operação antiga de ativo por cotas gravada
+      // antes de a quantidade ser obrigatória (cofres e backups anteriores à v0.3.5).
+      if (!byQuantity || !inv.quantity || (!quantityBased && p.quantity === 0)) {
         p.realized += Math.max(0, inv.amount - p.cost)
         p.cost = Math.max(0, p.cost - inv.amount)
+        // Resgatou todo o custo: a posição encerra, mesmo com uma quantidade anotada antes.
+        if (p.cost === 0) p.quantity = 0
       } else if (p.quantity > 0) {
         const sold = Math.min(inv.quantity, p.quantity)
         const revenue = sold < inv.quantity ? Math.round(inv.amount * (sold / inv.quantity)) : inv.amount
@@ -468,7 +539,7 @@ export function investmentPositions(state: DataState, upTo?: ISODate): Position[
       p.earnings += inv.amount
       p.taxWithheld += inv.taxWithheld ?? 0
     }
-    p.averagePrice = quantityBased && p.quantity > 0 ? Math.round(p.cost / p.quantity) : null
+    p.averagePrice = byQuantity && p.quantity > 0 ? Math.round(p.cost / p.quantity) : null
     p.last = inv
     map.set(key, p)
   }
@@ -476,12 +547,12 @@ export function investmentPositions(state: DataState, upTo?: ISODate): Position[
 }
 
 /**
- * Quantidade em carteira de um ativo numa data, sem contar a operação que está sendo editada.
- * O formulário de resgate mostra isso para evitar vender mais do que se tem.
+ * A posição de um ativo numa data, sem contar a operação que está sendo editada (undefined: não
+ * havia nada). O formulário de resgate mostra a quantidade (ou o custo) que havia em carteira.
  */
-export function heldQuantity(state: DataState, key: string, upTo: ISODate, excludeId?: ID): number {
+export function heldPosition(state: DataState, key: string, upTo: ISODate, excludeId?: ID): Position | undefined {
   const ops = state.investments.filter((i) => i.id !== excludeId && positionKey(i) === key)
-  return investmentPositions({ ...state, investments: ops }, upTo)[0]?.quantity ?? 0
+  return investmentPositions({ ...state, investments: ops }, upTo)[0]
 }
 
 export function investedByType(positions: Position[]): GroupTotal[] {

@@ -66,10 +66,11 @@ describe('traduções', () => {
 describe('exportação para o contador', () => {
   const state = createSampleData('2026-11-20')
   const i18n = createI18n('pt', 'BRL')
-  const ctx = exportContext(i18n, 'Guilherme', new Date('2026-11-20T12:00:00'))
+  const ctx = exportContext(i18n, 'Maria', new Date('2026-11-20T12:00:00'))
 
   test('anos disponíveis', () => {
-    assert.deepEqual(availableYears(state, new Date('2026-11-20T12:00:00')), [2026])
+    // As parcelas do cartão do exemplo vencem também em 2027.
+    assert.deepEqual(availableYears(state, new Date('2026-11-20T12:00:00')), [2027, 2026])
   })
 
   test('posição em 31/12 com códigos e custo', () => {
@@ -91,13 +92,14 @@ describe('exportação para o contador', () => {
     const sheets = accountantSheets(state, 2026, ctx)
     assert.deepEqual(
       sheets.map((s) => s.name),
-      ['Leia-me', 'Posição 31-12', 'Rendimentos', 'Lançamentos', 'Investimentos', 'Resumo mensal', 'Por categoria', 'Bancos'],
+      ['Leia-me', 'Posição 31-12', 'Rendimentos', 'Lançamentos', 'Investimentos', 'Transferências', 'Resumo mensal', 'Por categoria', 'Bancos'],
     )
     const tx = sheets.find((s) => s.name === 'Lançamentos')!
-    assert.equal(tx.rows.length, state.transactions.length)
+    const of2026 = state.transactions.filter((t) => t.date.startsWith('2026'))
+    assert.equal(tx.rows.length, of2026.length)
     assert.equal(tx.columns.length, tx.rows[0].length)
     const total = tx.totalRow![8] as number
-    const expected = state.transactions.reduce((s, t) => s + (t.kind === 'expense' ? -t.amount : t.amount), 0)
+    const expected = of2026.reduce((s, t) => s + (t.kind === 'expense' ? -t.amount : t.amount), 0)
     assert.equal(total, expected)
     const monthly = sheets.find((s) => s.name === 'Resumo mensal')!
     assert.equal(monthly.rows.length, 12)

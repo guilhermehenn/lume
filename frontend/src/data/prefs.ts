@@ -77,6 +77,15 @@ export function rememberEmail(vaultId: string, email: string): void {
   write(LAST_EMAIL_PREFIX + vaultId, email)
 }
 
+/** O cofre foi excluído: o e-mail dele não serve mais para nada neste navegador. */
+export function forgetEmail(vaultId: string): void {
+  try {
+    storage()?.removeItem(LAST_EMAIL_PREFIX + vaultId)
+  } catch {
+    /* bloqueado: são só conveniências */
+  }
+}
+
 export interface LegacyData {
   data: DataState
   settings: Partial<Settings> & { name?: string }

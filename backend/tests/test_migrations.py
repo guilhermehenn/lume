@@ -2,16 +2,12 @@ import uuid
 from datetime import date
 
 import pytest
+import sqlalchemy as sa
+from sqlmodel import Session
 
-pytest.importorskip("sqlmodel")
-pytest.importorskip("alembic")
-
-import sqlalchemy as sa  # noqa: E402
-from sqlmodel import Session  # noqa: E402
-
-from app.data import migrate  # noqa: E402
-from app.data.db import get_engine  # noqa: E402
-from app.data.models import Account, Transaction, User  # noqa: E402
+from app.data import migrate
+from app.data.db import get_engine
+from app.data.models import Account, Transaction, User
 
 EXPECTED_TABLES = {"users", "accounts", "categories", "transactions", "alembic_version"}
 

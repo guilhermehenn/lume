@@ -31,7 +31,7 @@ def parse_brl(text: str) -> Decimal:
     """
     if not isinstance(text, str):
         raise MoneyError("Valor precisa ser texto.")
-    s = text.strip().replace("R$", "").replace(" ", "").replace(" ", "")
+    s = text.strip().replace("R$", "").replace("\xa0", "").replace(" ", "")
     negative = s.startswith("-")
     if negative:
         s = s[1:]

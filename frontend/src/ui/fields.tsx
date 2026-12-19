@@ -27,7 +27,8 @@ export function Field({ label, hint, error, trailing, className, id: givenId, ..
       <div
         className={cn(
           'flex h-12 items-center rounded-[13px] bg-fill-2 ring-1 ring-sep/50 transition-[box-shadow,background-color] focus-within:bg-surface focus-within:ring-2 focus-within:ring-accent',
-          error && 'fx-shake ring-2 ring-expense/70',
+          // Com erro, o anel continua vermelho mesmo com o foco no campo (o foco ainda aparece: fica mais forte).
+          error && 'fx-shake ring-2 ring-expense/70 focus-within:ring-expense',
         )}
       >
         <input
@@ -130,6 +131,12 @@ export function passwordError(password: string, t: (key: TKey) => string): strin
 }
 
 /** Leva o foco ao primeiro campo com erro (depois de a tela atualizar). */
-export function focusFirstInvalid(root: HTMLElement | null): void {
-  window.requestAnimationFrame(() => root?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus())
+export function focusFirstInvalid(root: HTMLElement | null, frames = 10): void {
+  // Quando o erro chega depois de um await (resposta do servidor), o React pode gravá-lo na tela
+  // só depois do próximo quadro. Por isso tenta por até 10 quadros, em vez de só no primeiro.
+  window.requestAnimationFrame(() => {
+    const field = root?.querySelector<HTMLElement>('input[aria-invalid="true"], button[aria-invalid="true"]')
+    if (field) field.focus()
+    else if (frames > 1) focusFirstInvalid(root, frames - 1)
+  })
 }

@@ -2,7 +2,7 @@
 // Nome, foto, e-mail e senha ficam em Minha conta.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { LuChevronRight, LuDatabase, LuDownload, LuExternalLink, LuMonitor, LuMoon, LuSparkles, LuSun, LuTrash2, LuUpload } from 'react-icons/lu'
+import { LuChevronRight, LuCompass, LuDatabase, LuDownload, LuExternalLink, LuMonitor, LuMoon, LuSun, LuTrash2, LuUpload } from 'react-icons/lu'
 import { vaultApi, type VaultBackups } from '../api/vault'
 import { useMail } from '../app/mail'
 import { href } from '../app/router'
@@ -14,13 +14,14 @@ import { formatFileSize } from '../lib/download'
 import { CURRENCIES } from '../lib/money'
 import { cn } from '../lib/cn'
 import { BACKUP_MAX_BYTES, BackupError, backupFilename, createBackup, readBackup, type ParsedBackup } from '../data/backup'
-import { fullName, useAccount, useVault } from '../data/session'
-import { actions, captureUndoAction, updateSettings, useData, useSettings, useSyncStatus } from '../data/store'
-import type { DataState, Language, Theme } from '../data/types'
+import { BANK_CATALOG, CATEGORY_CATALOG, WALLET } from '../data/catalog'
+import { fullName, sessionLost, useAccount, useVault } from '../data/session'
+import { actions, getData, getSettings, lastSwap, saveNow, swapOutcome, updateSettings, useData, useSettings, useSyncStatus, type DataSwap } from '../data/store'
+import type { DataState, Language, Settings as SettingsValues, Theme } from '../data/types'
 import { LANGUAGES, useI18n } from '../i18n'
 import { Select } from '../ui/inputs'
 import { Avatar, initialsOf } from '../ui/Avatar'
-import { useLatest } from '../ui/display'
+import { ToneIcon, useLatest } from '../ui/display'
 import { Button, Group, PageHeader, Row, Segmented, Spinner, Switch } from '../ui/primitives'
 import { ConfirmDialog } from '../ui/Sheet'
 import { toast } from '../ui/toast'
@@ -70,9 +71,9 @@ function ActionRow({
       aria-describedby={`${id}-desc`}
       className="group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-fill-2 focus-visible:bg-fill-2 focus-visible:outline-none disabled:opacity-70"
     >
-      <span className="grid size-8 shrink-0 place-items-center rounded-[9px] text-white [&>svg]:size-4" style={{ background: tint }}>
+      <ToneIcon color={tint} size={32}>
         {busy ? <Spinner /> : icon}
-      </span>
+      </ToneIcon>
       <span className="min-w-0 flex-1">
         <span id={`${id}-title`} className={cn('block text-[15px] font-medium', danger && 'text-expense')}>
           {title}
@@ -86,9 +87,30 @@ function ActionRow({
   )
 }
 
-/** Cópias do cofre feitas pelo Lume (todo dia ao abrir e antes das trocas de tudo). Atualiza quando termina de salvar. */
+/**
+ * Bancos e categorias diferentes dos de fábrica: saldo inicial, banco principal, um banco ou uma
+ * categoria criados, renomeados ou excluídos. Trocar pelo exemplo ou apagar tudo também os leva;
+ * antes, um cofre só com o banco principal e o saldo inicial das boas-vindas contava como vazio, e
+ * o aviso do exemplo dizia só que os lançamentos fictícios entravam.
+ */
+function hasOwnSetup(data: Pick<DataState, 'banks' | 'categories'>): boolean {
+  const factory = new Set([...BANK_CATALOG.map((b) => b.name), ...Object.values(WALLET.names)])
+  return (
+    data.banks.length !== BANK_CATALOG.length + 1 ||
+    data.categories.length !== CATEGORY_CATALOG.length ||
+    data.banks.some((b) => b.initialBalance !== 0 || b.isPrimary || !factory.has(b.name)) ||
+    data.categories.some((c) => Boolean(c.name) || !c.nameKey)
+  )
+}
+
+/**
+ * Cópias do cofre feitas pelo Lume (todo dia ao abrir e antes das trocas de tudo). Atualiza quando
+ * termina de salvar e quando os dados mudam com tudo salvo: uma troca feita em outra aba chega
+ * assim (antes, esta aba continuava dizendo que o cofre não tinha cópia).
+ */
 function useVaultBackups(): VaultBackups | null {
   const sync = useSyncStatus()
+  const data = useData()
   const [info, setInfo] = useState<VaultBackups | null>(null)
   useEffect(() => {
     if (sync !== 'idle') return
@@ -100,8 +122,27 @@ function useVaultBackups(): VaultBackups | null {
     return () => {
       alive = false
     }
-  }, [sync])
+  }, [sync, data])
   return info
+}
+
+/** Configurações que um backup traz, na ordem em que o aviso de restaurar as cita. */
+const RESTORED_SETTINGS = ['language', 'theme', 'currency', 'hideValues', 'emailCopies'] as const
+
+/**
+ * Faz a troca (ou o "Desfazer") e espera o Lume gravá-la. `true` se não foi recusada: sem
+ * conexão ou com a sessão vencida, ela fica guardada e vale ao voltar, como qualquer alteração.
+ * Antes, o aviso de sucesso aparecia na hora; sem a cópia do cofre (disco cheio), ficava junto do
+ * erro, e o do "Desfazer" dizia que tudo tinha voltado com a troca ainda no cofre.
+ */
+async function settle<T>(run: () => T): Promise<[T, boolean]> {
+  const before = lastSwap()
+  const result = run()
+  const mine = lastSwap()
+  // Nada a gravar (os dados já eram esses): vale na hora.
+  if (mine === before) return [result, true]
+  await saveNow(60_000)
+  return [result, swapOutcome(mine) !== 'rejected']
 }
 
 export function Settings() {
@@ -117,17 +158,35 @@ export function Settings() {
   const mail = useMail()
   const copies = useVaultBackups()
 
-  const backup = () =>
-    void mail.deliver({
-      blob: new Blob([createBackup(data, settings)], { type: 'application/json' }),
-      filename: backupFilename(todayISO()),
-      label: t('mail.labels.backup'),
-    })
+  // Um arquivo por pedido: clique duplo (ou Enter repetido) não baixa dois backups nem manda duas
+  // cópias por e-mail. Enquanto um sai, e logo depois, o botão não começa outro (como em Exportar).
+  const backingUp = useRef(false)
+  const lastBackup = useRef(0)
+  const backup = async () => {
+    if (backingUp.current || performance.now() - lastBackup.current < 250) return
+    backingUp.current = true
+    try {
+      // Com a sessão vencida, a tela tranca e nada sai (o backup tem o cofre inteiro).
+      if (await sessionLost()) return
+      // Os dados de agora, não os do desenho de antes da espera.
+      await mail.deliver({
+        blob: new Blob([createBackup(getData(), getSettings())], { type: 'application/json' }),
+        filename: backupFilename(todayISO()),
+        label: t('mail.labels.backup'),
+      })
+    } finally {
+      backingUp.current = false
+      lastBackup.current = performance.now()
+    }
+  }
 
   const pickFile = async (file: File | undefined) => {
     if (!file) return
     if (file.size > BACKUP_MAX_BYTES) {
-      toast.error(t('errors.backupTooBig', { size: formatFileSize(file.size, i18n.locale), max: formatFileSize(BACKUP_MAX_BYTES, i18n.locale) }))
+      const size = formatFileSize(file.size, i18n.locale)
+      const max = formatFileSize(BACKUP_MAX_BYTES, i18n.locale)
+      // Logo acima do limite, os dois arredondam igual ("tem 256 MB, mais do que… (256 MB)").
+      toast.error(size === max ? t('errors.backupTooBigAtLimit', { max }) : t('errors.backupTooBig', { size, max }))
       return
     }
     // Um backup grande leva um ou dois segundos para ler e conferir: o botão mostra que está lendo.
@@ -144,33 +203,63 @@ export function Settings() {
     }
   }
 
+  // O "Desfazer" de cada aviso volta à troca dele, mesmo com outra alteração depois. Recusado (sem
+  // a cópia do cofre), o erro aparece e o "Desfazer" fica à mão para tentar de novo.
+  const undoAction = (swap: DataSwap): { label: string; onClick: () => void } => ({
+    label: t('common.undo'),
+    onClick: () =>
+      void settle(() => actions.undoSwap(swap)).then(([, saved]) =>
+        saved ? toast(t('settings.swapUndone')) : toast(t('settings.swapStays'), { action: undoAction(swap) }),
+      ),
+  })
   const confirm = () => {
     if (!pending) return
-    try {
-      if (pending.kind === 'restore') {
-        actions.importBackup(pending.backup)
-        toast(t('settings.restored'), { action: captureUndoAction(t('common.undo')) })
-      } else if (pending.kind === 'sample') {
-        actions.loadSample()
-        toast(t('settings.sampleLoaded'), { action: captureUndoAction(t('common.undo')) })
-      } else {
-        actions.resetAll()
-        toast(t('settings.resetDone'), { action: captureUndoAction(t('common.undo')) })
-      }
-    } catch {
-      toast.error(pending.kind === 'restore' ? t('errors.backupInvalid') : t('errors.generic'))
-    }
+    const change = pending
     setPending(null)
+    const [run, done] =
+      change.kind === 'restore'
+        ? [() => actions.importBackup(change.backup), t('settings.restored')]
+        : change.kind === 'sample'
+          ? [() => actions.loadSample(), t('settings.sampleLoaded')]
+          : [() => actions.resetAll(), t('settings.resetDone')]
+    // Recusada, o aviso do erro já apareceu (e a tela voltou ao que está no cofre).
+    void settle(run)
+      .then(([swap, saved]) => saved && toast(done, { action: undoAction(swap) }))
+      .catch(() => toast.error(change.kind === 'restore' ? t('errors.backupInvalid') : t('errors.generic')))
   }
 
   const count = {
     transactions: (n: number) => t('export.countTransactions', { count: n }),
     investments: (n: number) => t('export.countInvestments', { count: n }),
     reports: (n: number) => t('settings.countReports', { count: n }),
+    reminders: (n: number) => t('settings.countReminders', { count: n }),
+    cards: (n: number) => t('settings.countCards', { count: n }),
+    transfers: (n: number) => t('settings.countTransfers', { count: n }),
   }
-  const summary = (s: Pick<DataState, 'transactions' | 'investments'>) =>
-    t('settings.summary', { transactions: count.transactions(s.transactions.length), investments: count.investments(s.investments.length) })
-  const hasEntries = data.transactions.length + data.investments.length + data.reports.length > 0
+  /**
+   * O que há num cofre (ou num backup), para os avisos de troca: cada tipo que tem algo, em lista
+   * ("2 lançamentos, 3 lembretes e 1 cartão"). Antes, só lançamentos e operações de investimento:
+   * um cofre só com lembretes e cartões aparecia como "nenhum lançamento e nenhuma operação".
+   */
+  const summary = (s: DataState) => {
+    const parts = (
+      [
+        [s.transactions.length, count.transactions],
+        [s.transfers.length, count.transfers],
+        [s.investments.length, count.investments],
+        [s.reports.length, count.reports],
+        [s.reminders.length, count.reminders],
+        [s.cards.length, count.cards],
+      ] as const
+    )
+      .filter(([n]) => n > 0)
+      .map(([n, text]) => text(n))
+    if (!parts.length) parts.push(hasOwnSetup(s) ? t('settings.ownSetup') : count.transactions(0))
+    return new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(parts)
+  }
+  const hasEntries = data.transactions.length + data.transfers.length + data.investments.length + data.reports.length + data.reminders.length + data.cards.length > 0
+  /** Algo de quem usa vai embora numa troca: lançamentos e afins, ou os bancos e categorias ajustados. */
+  const hasOwn = hasEntries || hasOwnSetup(data)
 
   const themeOptions: { value: Theme; label: ReactNode }[] = [
     { value: 'dark', label: <><LuMoon className="size-3.5" aria-hidden />{t('settings.themes.dark')}</> },
@@ -181,13 +270,25 @@ export function Settings() {
   const dialog = shown?.text
   const open = (change: Change) => setPending({ ...change, text: dialogText(change) })
 
+  /**
+   * As configurações que o backup muda, para o aviso de restaurar. Antes, ele dizia sempre "junto
+   * com idioma, tema e moeda": também com um backup sem configurações, e sem citar "Ocultar
+   * valores" e a cópia por e-mail, que também vêm do arquivo.
+   */
+  const restoredSettings = (incoming: Partial<SettingsValues> | undefined) => {
+    const changing = RESTORED_SETTINGS.filter((key) => incoming?.[key] !== undefined && incoming[key] !== settings[key])
+    if (!changing.length) return ''
+    const names = changing.map((key) => t(`settings.restoreSettings.${key}`))
+    return t('settings.restoreWith', { list: new Intl.ListFormat(i18n.locale, { type: 'conjunction' }).format(names) })
+  }
+
   /** Título, texto e botão do aviso: cada troca diz o que vai sair e o que vai entrar. */
   function dialogText(p: Change): DialogText {
     if (p.kind === 'restore') {
       const when = p.backup.exportedAt ? i18n.dateTime(p.backup.exportedAt) : ''
       return {
         title: t('settings.restoreTitle'),
-        body: t('settings.restoreBody', { current: summary(data), date: when || '—', incoming: summary(p.backup.data) }),
+        body: t('settings.restoreBody', { current: summary(data), date: when || '—', incoming: summary(p.backup.data), settings: restoredSettings(p.backup.settings) }),
         confirm: t('settings.restore'),
         destructive: false,
         offerBackup: false,
@@ -196,9 +297,9 @@ export function Settings() {
     if (p.kind === 'sample') {
       return {
         title: t('settings.sampleTitle'),
-        body: hasEntries ? t('settings.sampleBody', { current: summary(data) }) : t('settings.sampleBodyEmpty'),
+        body: hasOwn ? t('settings.sampleBody', { current: summary(data) }) : t('settings.sampleBodyEmpty'),
         confirm: t('settings.sample'),
-        destructive: hasEntries,
+        destructive: hasOwn,
         offerBackup: false,
       }
     }
@@ -207,13 +308,16 @@ export function Settings() {
       body: hasEntries
         ? t('settings.resetBody', {
             transactions: count.transactions(data.transactions.length),
+            transfers: count.transfers(data.transfers.length),
             investments: count.investments(data.investments.length),
             reports: count.reports(data.reports.length),
+            reminders: count.reminders(data.reminders.length),
+            cards: count.cards(data.cards.length),
           })
         : t('settings.resetBodyEmpty'),
       confirm: t('settings.reset'),
       destructive: true,
-      offerBackup: hasEntries,
+      offerBackup: hasOwn,
     }
   }
 
@@ -222,6 +326,8 @@ export function Settings() {
     ['/', t('settings.shortcutSearch')],
     ['H', t('settings.shortcutHide')],
     [IS_MAC ? '⌘ Enter' : 'Ctrl + Enter', t('settings.shortcutSave')],
+    [IS_MAC ? '⇧⌘ Enter' : 'Ctrl + Shift + Enter', t('settings.shortcutSaveNew')],
+    [IS_MAC ? '⌥ ↓' : 'Alt + ↓', t('settings.shortcutCalendar')],
   ]
 
   return (
@@ -244,7 +350,7 @@ export function Settings() {
         )}
 
         <Group title={t('settings.general')} className="fx-rise">
-          <Row label={t('settings.language')} htmlFor="set-language">
+          <Row label={t('settings.language')} htmlFor="set-language" fitLabel>
             <Select
               id="set-language"
               label={t('settings.language')}
@@ -254,7 +360,9 @@ export function Settings() {
               onChange={(language: Language) => updateSettings({ language })}
             />
           </Row>
-          <Row label={t('settings.currency')} htmlFor="set-currency" hint={t('settings.currencyHint')}>
+          {/* No celular, o nome da moeda fica embaixo do rótulo: "Dólar estadounidense (US$)" não
+              cabe ao lado de "Moneda de visualización" nem a 390 px, e o corte escondia o símbolo. */}
+          <Row label={t('settings.currency')} htmlFor="set-currency" hint={t('settings.currencyHint')} stackOnMobile>
             <Select
               id="set-currency"
               label={t('settings.currency')}
@@ -300,7 +408,7 @@ export function Settings() {
               {vaultStats(data, t)}
             </span>
           </div>
-          <ActionRow icon={<LuDownload />} tint="#30A14E" title={t('settings.backup')} description={t('settings.backupDesc')} onClick={backup} />
+          <ActionRow icon={<LuDownload />} tint="#30A14E" title={t('settings.backup')} description={t('settings.backupDesc')} onClick={() => void backup()} />
           <ActionRow
             icon={<LuUpload />}
             tint="#0A84FF"
@@ -309,7 +417,7 @@ export function Settings() {
             onClick={() => fileRef.current?.click()}
             busy={reading}
           />
-          <ActionRow icon={<LuSparkles />} tint="#5E5CE6" title={t('settings.sample')} description={t('settings.sampleDesc')} onClick={() => open({ kind: 'sample' })} />
+          <ActionRow icon={<LuCompass />} tint="#5E5CE6" title={t('settings.sample')} description={t('settings.sampleDesc')} onClick={() => open({ kind: 'sample' })} />
           <input
             ref={fileRef}
             type="file"
@@ -337,18 +445,18 @@ export function Settings() {
 
         <Group title={t('settings.about')} className="fx-rise">
           <div className="flex items-start gap-3 px-4 py-4">
-            <LumeMark className="mt-1" />
+            <LumeMark className="mt-0.5 size-9 rounded-[9px]" />
             <div className="text-[14px]">
               <p className="font-semibold">
                 Lume <span className="font-normal text-label-2">· {t('app.version', { version: APP_VERSION })}</span>
               </p>
               <p className="mt-0.5 text-label-2">{t('settings.aboutBody')}</p>
-              <p className="mt-2 text-[13px] text-label-3">{t('settings.dataSources')}</p>
+              <p className="mt-2 text-[13px] text-label-2">{t('settings.dataSources')}</p>
               <a
                 href={REPOSITORY_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-1 inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:underline"
+                className="mt-1 inline-flex min-h-6 items-center gap-1 text-[13px] font-medium text-accent hover:underline"
               >
                 {t('settings.sourceCode')}
                 <LuExternalLink className="size-3.5" aria-hidden />
@@ -369,7 +477,7 @@ export function Settings() {
         cancelLabel={t('common.cancel')}
       >
         {dialog?.offerBackup && (
-          <Button className="w-full" onClick={backup}>
+          <Button className="w-full" onClick={() => void backup()}>
             <LuDownload className="size-4" aria-hidden />
             {t('settings.backup')}
           </Button>

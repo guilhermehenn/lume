@@ -1,7 +1,7 @@
 // Cofres, entrada com e-mail e senha, Minha conta e envio por e-mail.
 
 import { createSampleData } from '../../src/data/sample'
-import { createVault, EMAIL, expect, mockApi, PASSWORD, PREVIOUS_MONTH, pretendNoVaults, test, TODAY } from './fixtures'
+import { createVault, EMAIL, expect, mockApi, PASSWORD, pretendNoVaults, PREVIOUS_MONTH, SLOW_CRYPTO, test, TODAY } from './fixtures'
 
 const H = { 'X-App-Request': '1' }
 
@@ -30,11 +30,15 @@ test('entrar: escolher o cofre, senha errada, entrar, sair e voltar', async ({ p
   await page.getByLabel('E-mail').fill('bia@example.com')
   await page.getByLabel('Senha', { exact: true }).fill(PASSWORD)
   await page.getByRole('button', { name: 'Entrar' }).click()
+  // O aviso já estava na tela: a senha apagada mostra que esta tentativa também voltou.
+  await expect(page.getByLabel('Senha', { exact: true })).toHaveValue('')
   await expect(page.getByText('E-mail ou senha incorretos.')).toBeVisible()
 
   await page.getByLabel('E-mail').fill('ANA@example.com')
   await page.getByLabel('Senha', { exact: true }).fill(PASSWORD)
   await page.getByRole('button', { name: 'Entrar' }).click()
+  // O título da tela de entrada também tem "Ana": o menu da conta mostra que o cofre abriu.
+  await expect(page.getByRole('button', { name: 'Conta e cofre' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Ana')
 
   // Sair pelo menu da conta
@@ -50,6 +54,7 @@ test('entrar: escolher o cofre, senha errada, entrar, sair e voltar', async ({ p
   await expect(page.getByLabel('E-mail')).toHaveValue('ANA@example.com')
   await page.getByLabel('Senha', { exact: true }).fill(PASSWORD)
   await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Conta e cofre' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Ana')
 })
 
@@ -64,7 +69,7 @@ test('esqueci a senha: o código de recuperação troca a senha e entra', async 
 
   // Sem o código: o comando do terminal
   await page.getByRole('button', { name: 'Não tenho o código' }).click()
-  await expect(page.getByText(`uv run python -m app.cli redefinir-senha --cofre "${vault.name}"`)).toBeVisible()
+  await expect(page.getByText(`uv run python -m app.cli redefinir-senha --cofre ${vault.id}`)).toBeVisible()
 
   await page.getByLabel('E-mail').fill(EMAIL)
   await page.getByLabel('Código de recuperação').fill('AAAAA-AAAAA-AAAAA-AAAAA')
@@ -76,11 +81,11 @@ test('esqueci a senha: o código de recuperação troca a senha e entra', async 
   // Do jeito que alguém digita: minúsculas e espaços no lugar dos traços
   await page.getByLabel('Código de recuperação').fill(recoveryCode.toLowerCase().replaceAll('-', ' '))
   await page.getByRole('button', { name: 'Trocar a senha e entrar' }).click()
-  await expect(page.getByRole('heading', { name: 'Guarde seu código de recuperação' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Guarde seu código de recuperação' })).toBeVisible(SLOW_CRYPTO)
   await expect(page.locator('#recovery-code')).not.toHaveText(recoveryCode)
   await page.getByLabel('Guardei o código em lugar seguro').check()
   await page.getByRole('button', { name: 'Entrar no cofre' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Guilherme')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Maria')
 
   // A senha antiga não vale mais; a nova sim
   await page.request.delete('/api/session', { headers: H })
@@ -211,11 +216,11 @@ test('minha conta: perfil, foto, senha e e-mail para envio', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Minha conta' })).toBeVisible()
 
   // Perfil
-  await page.locator('#acc-first').fill('Gui')
-  await page.locator('#acc-last').fill('Henn Silva')
+  await page.locator('#acc-first').fill('Maria')
+  await page.locator('#acc-last').fill('Souza Silva')
   await page.getByRole('button', { name: 'Salvar perfil' }).click()
   await expect(page.getByText('Perfil salvo')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Conta e cofre' })).toContainText('Gui Henn Silva')
+  await expect(page.getByRole('button', { name: 'Conta e cofre' })).toContainText('Maria Souza Silva')
 
   // Trocar o e-mail pede a senha atual
   await page.locator('#acc-email').fill('novo@example.com')
@@ -236,7 +241,7 @@ test('minha conta: perfil, foto, senha e e-mail para envio', async ({ page }) =>
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC', 'base64')
   await page.locator('input[type=file]').setInputFiles({ name: 'eu.png', mimeType: 'image/png', buffer: png })
   await expect(page.getByRole('button', { name: 'Remover foto' })).toBeVisible()
-  await expect(page.locator('aside img').first()).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
+  await expect(page.locator('aside').getByRole('button', { name: 'Conta e cofre' }).locator('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
 
   // Senha
   await page.getByLabel('Senha atual', { exact: true }).fill(PASSWORD)
@@ -261,7 +266,9 @@ test('minha conta: perfil, foto, senha e e-mail para envio', async ({ page }) =>
   await page.getByRole('button', { name: 'Salvar', exact: true }).click()
   await expect(page.getByText('E-mail para envio salvo')).toBeVisible()
   await expect(page.getByText(/^Envia por /)).toBeVisible()
-  await expect(page.locator('#mail-pass')).toHaveAttribute('placeholder', 'Guardada. Deixe em branco para manter.')
+  // A explicação fica embaixo do campo; no campo, só o lembrete curto.
+  await expect(page.locator('#mail-pass')).toHaveAttribute('placeholder', 'Guardada')
+  await expect(page.locator('#mail-pass')).toHaveAccessibleDescription(/Uma senha de app está guardada\. Deixe o campo em branco para mantê-la\./)
   await page.getByRole('button', { name: 'Enviar teste' }).click()
   await expect(page.getByText(/Não deu para conectar ao servidor de e-mail/)).toBeVisible()
   await page.getByRole('switch', { name: 'Cópia por e-mail' }).click()

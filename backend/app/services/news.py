@@ -77,8 +77,10 @@ def _parse_date(value: str | None, now: datetime | None = None) -> str | None:
 
 
 def parse_rss(data: bytes, source: str, now: datetime | None = None) -> list[dict[str, Any]]:
-    head = data[:4096].upper()
-    if b"<!DOCTYPE" in head or b"<!ENTITY" in data.upper():
+    # Em qualquer ponto do arquivo: antes só os primeiros 4 KB eram conferidos para DOCTYPE, e um
+    # comentário longo no começo empurrava a declaração para depois deles.
+    upper = data.upper()
+    if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
         raise ValueError("RSS com DTD/ENTITY recusado")
     root = ET.fromstring(data)  # noqa: S314 (DTD/ENTITY recusados acima; tamanho limitado)
     items: list[dict[str, Any]] = []
@@ -127,44 +129,56 @@ def get_news(*, force: bool = False) -> dict[str, Any]:
     cached = _cache.get()
     if cached is not None and _cache.is_fresh() and not force:
         return cached
-    with _cache.lock:
-        cached = _cache.get()
-        if cached is not None and _cache.is_fresh() and not force:
-            return cached
-        wait = MIN_FORCED_REFRESH_SECONDS if force else RETRY_AFTER_FAILURE_SECONDS
-        if _cache.since_attempt() < wait:
-            return (
-                cached
-                if cached is not None and _cache.is_fresh()
-                else _offline(cached, _cache.last_errors)
-            )
-        _cache.mark_attempt()
+    # Como no mercado: com busca em andamento, quem tem dado guardado não espera a rede.
+    if cached is not None and not _cache.lock.acquire(blocking=False):
+        return cached
+    if cached is None:
+        _cache.lock.acquire()
+    try:
+        return _refresh(force)
+    finally:
+        _cache.lock.release()
 
-        groups: list[list[dict[str, Any]]] = []
-        errors: list[str] = []
-        with ThreadPoolExecutor(max_workers=len(FEEDS)) as pool:
-            futures = [(source, pool.submit(_fetch_feed, source, url)) for source, url in FEEDS]
-            for source, future in futures:
-                try:
-                    groups.append(future.result())
-                except (remote.RemoteError, ValueError, ET.ParseError) as exc:
-                    log.info("Notícias de %s indisponíveis: %s", source, exc)
-                    errors.append(source)
-        _cache.last_errors = errors
-        if errors:
-            log.info("Notícias com falhas: %s", "; ".join(errors))
 
-        items = merge_items(groups)
-        if not items:
-            return _offline(cached, errors)
-        result = {
-            "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "stale": False,
-            "items": items,
-            "errors": errors,
-        }
-        _cache.set(result)
-        return result
+def _refresh(force: bool) -> dict[str, Any]:
+    """Com a trava: confere de novo o guardado e, se for a hora, busca nas fontes."""
+    cached = _cache.get()
+    if cached is not None and _cache.is_fresh() and not force:
+        return cached
+    wait = MIN_FORCED_REFRESH_SECONDS if force else RETRY_AFTER_FAILURE_SECONDS
+    if _cache.since_attempt() < wait:
+        return (
+            cached
+            if cached is not None and _cache.is_fresh()
+            else _offline(cached, _cache.last_errors)
+        )
+    _cache.mark_attempt()
+
+    groups: list[list[dict[str, Any]]] = []
+    errors: list[str] = []
+    with ThreadPoolExecutor(max_workers=len(FEEDS)) as pool:
+        futures = [(source, pool.submit(_fetch_feed, source, url)) for source, url in FEEDS]
+        for source, future in futures:
+            try:
+                groups.append(future.result())
+            except (remote.RemoteError, ValueError, ET.ParseError) as exc:
+                log.info("Notícias de %s indisponíveis: %s", source, exc)
+                errors.append(source)
+    _cache.last_errors = errors
+    if errors:
+        log.info("Notícias com falhas: %s", "; ".join(errors))
+
+    items = merge_items(groups)
+    if not items:
+        return _offline(cached, errors)
+    result = {
+        "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "stale": False,
+        "items": items,
+        "errors": errors,
+    }
+    _cache.set(result)
+    return result
 
 
 def reset_cache() -> None:

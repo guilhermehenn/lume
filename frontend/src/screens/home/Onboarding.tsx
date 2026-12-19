@@ -1,7 +1,6 @@
 // Boas-vindas de um cofre começado do zero: banco principal e quanto tem nele hoje.
 
 import { useRef, useState } from 'react'
-import { LuSparkles } from 'react-icons/lu'
 import { primaryBank } from '../../data/model'
 import { actions, updateSettings, useData } from '../../data/store'
 import { useI18n } from '../../i18n'
@@ -21,6 +20,8 @@ export function Onboarding() {
   const [balance, setBalance] = useState(0)
   /** Clique duplo ou Esc durante a animação não repetem a gravação. */
   const done = useRef(false)
+  /** O foco começa na escolha do banco, sem precisar apertar Tab. */
+  const bankRef = useRef<HTMLButtonElement>(null)
 
   const finish = () => {
     if (done.current) return
@@ -47,12 +48,8 @@ export function Onboarding() {
       onClose={finish}
       size="sm"
       closeLabel={t('common.close')}
-      title={
-        <span className="flex items-center gap-2">
-          <LuSparkles className="size-4 text-gold" aria-hidden />
-          {t('home.onboarding.title')}
-        </span>
-      }
+      initialFocus={bankRef}
+      title={t('home.onboarding.title')}
       footer={
         <>
           <Button variant="ghost" onClick={sample}>
@@ -71,7 +68,7 @@ export function Onboarding() {
         <Group footer={t('home.onboarding.bankHint')}>
           <Row label={t('home.onboarding.bankLabel')} htmlFor="onb-bank" stacked>
             <div className="flex w-full">
-              <Select id="onb-bank" label={t('home.onboarding.bankLabel')} value={bankId} options={bankOptions(data)} placeholder={t('form.morePlaceholder')} onChange={setBankId} className="-ml-2" />
+              <Select ref={bankRef} id="onb-bank" label={t('home.onboarding.bankLabel')} value={bankId} options={bankOptions(data)} placeholder={t('form.morePlaceholder')} onChange={setBankId} className="-ml-2" />
             </div>
           </Row>
         </Group>

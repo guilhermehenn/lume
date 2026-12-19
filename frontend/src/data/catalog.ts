@@ -1,10 +1,10 @@
 // Cadastros que vêm com o app: bancos, categorias e paleta de cores.
 
-import type { BankKind, Kind } from './types'
+import type { BankKind, Kind, Language } from './types'
 
 export interface BankSeed {
   name: string
-  code: string
+  code?: string
   kind: BankKind
   color: string
 }
@@ -30,6 +30,12 @@ export const BANK_CATALOG: BankSeed[] = [
   { name: 'Banco BV', code: '655', kind: 'checking', color: '#1C55C6' },
   { name: 'XP Investimentos', code: '102', kind: 'broker', color: '#2C2C2E' },
 ]
+
+/**
+ * A Carteira: o dinheiro em espécie (sem código COMPE). Vem pronta nos cofres novos, com o nome no
+ * idioma escolhido; nos cofres de antes da v1.3.0, Bancos oferece criar.
+ */
+export const WALLET = { kind: 'cash' as BankKind, color: '#A2845E', names: { pt: 'Carteira', en: 'Wallet', es: 'Billetera' } as Record<Language, string> }
 
 export interface CategorySeed {
   key: string
@@ -109,4 +115,3 @@ export const CATEGORY_ICONS = [
   'laptop', 'trending', 'undo', 'tag', 'key', 'trophy', 'ellipsis',
 ] as const
 
-export type CategoryIconName = (typeof CATEGORY_ICONS)[number]

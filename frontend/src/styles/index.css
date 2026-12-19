@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* "dark:" segue o tema escolhido no Lume (classe .dark no <html>), não o do sistema: com o tema
+   claro no Lume e o sistema no escuro, a parte escolhida dos seletores ficaria cinza-escura sobre
+   a tela clara (texto em 1,8:1). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /* ------------------------------------------------------------------ */
 /* Fonte: Inter embutida (funciona offline, igual no Windows e no Mac) */
 /* ------------------------------------------------------------------ */
@@ -9,55 +14,85 @@
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/Inter-Bold.woff") format("woff"); }
 
 /* ------------------------------------------------------------------ */
-/* Cores do sistema no padrão Apple (escuro e claro)                   */
+/* Cores (escuro e claro)                                              */
 /* ------------------------------------------------------------------ */
+/* Escuro em cinza-grafite, não em preto: superfícies em degraus de claridade, sem brilho nem
+   degradê. Todo texto passa de 4,5:1 (WCAG AA) sobre o fundo e as superfícies. */
 :root,
 .dark {
   color-scheme: dark;
-  --lume-bg: #000000;
-  --lume-surface: #1c1c1e;
-  --lume-surface-2: #2c2c2e;
-  --lume-surface-3: #3a3a3c;
-  --lume-sidebar: rgba(28, 28, 30, 0.62);
+  --lume-bg: #161618;
+  --lume-surface: #1f1f22;
+  --lume-surface-2: #29292d;
+  --lume-surface-3: #36363b;
+  --lume-sidebar: #1b1b1e;
+  --lume-popover: #2a2a2e;
   --lume-sep: rgba(84, 84, 88, 0.55);
   --lume-fill: rgba(120, 120, 128, 0.24);
-  --lume-fill-2: rgba(120, 120, 128, 0.16);
-  --lume-label: #ffffff;
-  --lume-label-2: rgba(235, 235, 245, 0.62);
-  --lume-label-3: rgba(235, 235, 245, 0.34);
-  --lume-accent: #0a84ff;
-  --lume-green: #30d158;
-  --lume-red: #ff453a;
+  --lume-fill-2: rgba(120, 120, 128, 0.14);
+  --lume-label: #f4f4f5;
+  --lume-label-2: rgba(235, 235, 245, 0.66);
+  --lume-label-3: rgba(235, 235, 245, 0.38);
+  /* Links e ícones. O #0a84ff ficaria abaixo de 4,5:1 sobre as superfícies cinza. */
+  --lume-accent: #4c9dff;
+  /* Fundo de botões com texto branco (5,3:1). */
+  --lume-accent-fill: #0068d9;
+  /* Texto em azul ou dourado sobre um fundo leve da mesma cor (selos, opção escolhida). */
+  --lume-accent-strong: #75b3ff;
+  --lume-gold-strong: #ffd60a;
+  --lume-green-strong: #3fc887;
+  --lume-red-strong: #ff6461;
+  --lume-purple-strong: #cfb0f9;
+  --lume-green: #3fc887;
+  --lume-red: #ff6461;
   --lume-orange: #ff9f0a;
   --lume-yellow: #ffd60a;
-  --lume-purple: #bf5af2;
+  --lume-purple: #b98af5;
   --lume-teal: #64d2ff;
-  --lume-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 12px 32px rgba(0, 0, 0, 0.35);
-  --lume-glow: rgba(255, 214, 10, 0.16);
+  --lume-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --lume-popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  /* Ícone de categoria: quanto da cor vai no desenho (o resto puxa para o texto, para contrastar). */
+  --lume-icon-mix: 88%;
+  /* Barras e fatias dos gráficos (no escuro, as mesmas cores do texto). */
+  --lume-chart-income: var(--lume-green);
+  --lume-chart-expense: var(--lume-red);
+  --lume-chart-invest: var(--lume-purple);
 }
 
 .light {
   color-scheme: light;
-  --lume-bg: #f2f2f7;
+  --lume-bg: #f5f5f7;
   --lume-surface: #ffffff;
-  --lume-surface-2: #f2f2f7;
+  --lume-surface-2: #f2f2f5;
   --lume-surface-3: #e5e5ea;
-  --lume-sidebar: rgba(246, 246, 248, 0.72);
+  --lume-sidebar: #efeff2;
+  --lume-popover: #ffffff;
   --lume-sep: rgba(60, 60, 67, 0.2);
   --lume-fill: rgba(120, 120, 128, 0.16);
   --lume-fill-2: rgba(120, 120, 128, 0.1);
-  --lume-label: #000000;
-  --lume-label-2: rgba(60, 60, 67, 0.66);
+  --lume-label: #1d1d1f;
+  --lume-label-2: rgba(60, 60, 67, 0.78); /* 0,66 ficava em ~3,8:1 sobre o fundo claro; 0,78 passa de 4,5:1 */
   --lume-label-3: rgba(60, 60, 67, 0.36);
-  --lume-accent: #007aff;
-  --lume-green: #248a3d;
+  --lume-accent: #0066cc; /* #007aff ficava em 4,0:1 sobre o branco e 3,6:1 sobre o fundo (links de 13,5 px pedem 4,5:1) */
+  --lume-accent-fill: #0066cc;
+  --lume-accent-strong: #0052a8;
+  --lume-gold-strong: #8f4000;
+  --lume-green-strong: #17652c;
+  --lume-red-strong: #b00012;
+  --lume-purple-strong: #8944ab;
+  --lume-green: #1d7a35; /* #248a3d ficava em 4,4:1 sobre o branco (texto de 14 px pede 4,5:1) */
   --lume-red: #d70015;
   --lume-orange: #c93400;
   --lume-yellow: #b25000;
   --lume-purple: #8944ab;
   --lume-teal: #0071a4;
-  --lume-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
-  --lume-glow: rgba(255, 159, 10, 0.14);
+  --lume-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --lume-popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.12);
+  --lume-icon-mix: 62%;
+  /* No claro, mais leves que as do texto, com pelo menos 3:1 sobre o fundo (WCAG para gráficos). */
+  --lume-chart-income: #2f9e55;
+  --lume-chart-expense: #e5484d;
+  --lume-chart-invest: #9b5fd0;
 }
 
 @theme inline {
@@ -65,6 +100,8 @@
   --color-surface: var(--lume-surface);
   --color-surface-2: var(--lume-surface-2);
   --color-surface-3: var(--lume-surface-3);
+  --color-sidebar: var(--lume-sidebar);
+  --color-popover: var(--lume-popover);
   --color-sep: var(--lume-sep);
   --color-fill: var(--lume-fill);
   --color-fill-2: var(--lume-fill-2);
@@ -72,6 +109,12 @@
   --color-label-2: var(--lume-label-2);
   --color-label-3: var(--lume-label-3);
   --color-accent: var(--lume-accent);
+  --color-accent-fill: var(--lume-accent-fill);
+  --color-accent-strong: var(--lume-accent-strong);
+  --color-gold-strong: var(--lume-gold-strong);
+  --color-income-strong: var(--lume-green-strong);
+  --color-expense-strong: var(--lume-red-strong);
+  --color-invest-strong: var(--lume-purple-strong);
   --color-income: var(--lume-green);
   --color-expense: var(--lume-red);
   --color-invest: var(--lume-purple);
@@ -82,6 +125,7 @@
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --shadow-card: var(--lume-shadow);
+  --shadow-popover: var(--lume-popover-shadow);
 }
 
 /* ------------------------------------------------------------------ */
@@ -96,6 +140,7 @@
   select,
   [role='option']:not([aria-disabled='true']),
   [role='menuitem']:not([aria-disabled='true']),
+  [role='gridcell']:not([aria-disabled='true']),
   [role='radio'],
   [role='switch'],
   [role='tab'],
@@ -104,9 +149,7 @@
   input[type='radio'],
   input[type='file'],
   input[type='color'],
-  input[type='range'],
-  input[type='date'],
-  input[type='date']::-webkit-calendar-picker-indicator {
+  input[type='range'] {
     cursor: pointer;
   }
   button:disabled,
@@ -145,9 +188,19 @@
     font: inherit;
     color: inherit;
   }
-  input[type="date"]::-webkit-calendar-picker-indicator {
-    opacity: 0.55;
-    cursor: pointer;
+  /* O "×" da busca é o do Lume (SearchField); o do navegador sai. */
+  input[type='search']::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+  }
+  /* O olho de mostrar a senha do Edge: o campo de senha já tem o olho do Lume. Regras separadas:
+     um seletor que o navegador não conhece derruba a regra inteira. */
+  input::-ms-reveal {
+    display: none;
+  }
+  input::-ms-clear {
+    display: none;
   }
   * {
     scrollbar-width: thin;
@@ -160,18 +213,12 @@
   font-feature-settings: "tnum", "cv11", "ss01";
 }
 
-@utility glass {
-  background: var(--lume-sidebar);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
-  backdrop-filter: saturate(180%) blur(24px);
-}
-
 /* ------------------------------------------------------------------ */
 /* Movimento                                                           */
 /* ------------------------------------------------------------------ */
 @keyframes lume-rise {
-  from { opacity: 0; transform: translateY(10px); filter: blur(6px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes lume-fade {
   from { opacity: 0; }
@@ -186,12 +233,16 @@
   to { background-position: 200% 0; }
 }
 @keyframes lume-toast-in {
-  from { opacity: 0; transform: translateY(16px) scale(0.98); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes lume-grow-y {
   from { transform: scaleY(0); }
   to { transform: scaleY(1); }
+}
+@keyframes lume-popover {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes lume-spin {
   to { transform: rotate(360deg); }
@@ -203,17 +254,10 @@
   60% { transform: translateX(-3px); }
   80% { transform: translateX(2px); }
 }
-@keyframes lume-slide-in {
-  from { opacity: 0; transform: translateX(-12px); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes lume-pulse-glow {
-  0%, 100% { opacity: 0.55; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.06); }
-}
 
+/* Entrada discreta, sem desfoque nem cascata: a tela aparece inteira de uma vez. */
 @utility fx-rise {
-  animation: lume-rise 520ms var(--ease-out-expo) both;
+  animation: lume-rise 220ms var(--ease-out-expo) both;
 }
 @utility fx-fade {
   animation: lume-fade 260ms ease-out both;
@@ -222,23 +266,21 @@
   animation: lume-pop 380ms var(--ease-apple) both;
 }
 @utility fx-toast {
-  animation: lume-toast-in 420ms var(--ease-out-expo) both;
+  animation: lume-toast-in 240ms var(--ease-out-expo) both;
 }
 @utility fx-grow {
-  animation: lume-grow-y 700ms var(--ease-out-expo) both;
+  animation: lume-grow-y 360ms var(--ease-out-expo) both;
   transform-origin: bottom;
+}
+/* Painel que abre junto de um campo (calendário): a mesma entrada das listas, sem saída animada. */
+@utility fx-popover {
+  animation: lume-popover 200ms var(--ease-apple) both;
 }
 @utility fx-spin {
   animation: lume-spin 900ms linear infinite;
 }
 @utility fx-shake {
   animation: lume-shake 420ms var(--ease-apple) both;
-}
-@utility fx-slide {
-  animation: lume-slide-in 380ms var(--ease-out-expo) both;
-}
-@utility fx-glow {
-  animation: lume-pulse-glow 4s ease-in-out infinite;
 }
 @utility skeleton {
   background: linear-gradient(90deg, var(--lume-fill-2) 25%, var(--lume-fill) 50%, var(--lume-fill-2) 75%);
@@ -276,9 +318,10 @@
 /* ------------------------------------------------------------------ */
 /* Avisos com uma folha aberta ("Salvar e criar outro"): no centro de baixo eles cobririam os botões
    do rodapé da folha; vão para o canto esquerdo, onde o rodapé fica vazio. A folha fechando
-   (data-leave) não conta, para o aviso não pular de lado ao salvar e fechar. */
+   (data-leave) não conta, para o aviso não pular de lado ao salvar e fechar. O calendário de um
+   campo de data (data-picker) não é folha: nem aberto nem fechando muda o lugar dos avisos. */
 @media (min-width: 640px) {
-  body:has([role='dialog'][data-open]):not(:has([role='dialog'] [data-leave])) > [data-toaster] {
+  body:has([role='dialog'][data-open]:not([data-picker])):not(:has([role='dialog'] [data-leave]:not([data-picker]))) > [data-toaster] {
     align-items: flex-start;
   }
 }
@@ -297,7 +340,7 @@
     --lume-label: #000000;
     --lume-label-2: rgba(60, 60, 67, 0.75);
     --lume-label-3: rgba(60, 60, 67, 0.5);
-    --lume-green: #248a3d;
+    --lume-green: #1d7a35; /* #248a3d ficava em 4,4:1 sobre o branco (texto de 14 px pede 4,5:1) */
     --lume-red: #d70015;
     --lume-purple: #8944ab;
     --lume-shadow: none;

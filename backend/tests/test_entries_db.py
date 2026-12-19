@@ -1,7 +1,11 @@
-"""Lançamentos novos no banco (revisão da função "Novo"): validação, conferências do conjunto,
-última barreira no COMMIT, limites, concorrência e desempenho com muitos dados."""
+"""Lançamentos novos no banco (folha "Novo"): validação, conferências do conjunto,
+última barreira no COMMIT, limites, concorrência, desempenho com muitos dados e os espaços que o
+navegador apara como o servidor."""
 
+import re
+import sys
 import time
+from pathlib import Path
 
 import pytest
 from test_vaults import bank, category, inv, new_vault, state, tx
@@ -164,3 +168,27 @@ def test_gravar_um_lancamento_nao_depende_do_tamanho_do_cofre(isolated_settings)
     )
     assert best < 0.25
     assert batch_time < 10
+
+
+# ---------------------------------------------------------------- navegador e servidor
+
+
+#: O que o ``\s`` do JavaScript conta como espaço.
+_JS_SPACES = set("\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff") | {
+    chr(c) for c in range(0x2000, 0x200B)
+}
+
+
+def test_navegador_apara_os_mesmos_espacos_que_o_servidor():
+    """Um nome só com um "espaço" que o Python apara e o JavaScript não passava no navegador e era
+    recusado aqui, depois de o aviso dizer "salvo" (U+0085, por exemplo)."""
+    python = {chr(c) for c in range(sys.maxunicode + 1) if chr(c).isspace()}
+    extra = python - _JS_SPACES
+    assert extra == {"\x1c", "\x1d", "\x1e", "\x1f", "\x85"}
+    model_ts = (Path(__file__).resolve().parents[2] / "frontend/src/data/model.ts").read_text(
+        encoding="utf-8"
+    )
+    assert re.search(r"const SPACES = /\[\\s\\x1c-\\x1f\\x85\]\+/g", model_ts)
+    # O servidor apara e recusa o nome vazio que sobra.
+    with pytest.raises(ValueError):
+        models.Transaction.model_validate(tx("x", counterparty="\x85"))

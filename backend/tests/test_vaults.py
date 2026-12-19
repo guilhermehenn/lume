@@ -94,6 +94,23 @@ def inv(id_="i1", **extra):
     }
 
 
+def reminder(id_="r1", **extra):
+    """Lembrete mensal de 150,00 (os campos de parcelas entram com ``repeat="installments"``)."""
+    return {
+        "id": id_,
+        "kind": "expense",
+        "title": "Aluguel da garagem",
+        "counterparty": "Seu Pedro",
+        "amount": 15000,
+        "repeat": "monthly",
+        "dueDate": "2026-12-10",
+        "dueDay": 10,
+        "createdAt": NOW,
+        "updatedAt": NOW,
+        **extra,
+    }
+
+
 def state(**overrides):
     base = {
         "version": 1,
@@ -107,16 +124,62 @@ def state(**overrides):
     return base
 
 
-def new_vault(name="Pessoal", email="gui@example.com", data=None):
+def old_vault(version: int, monkeypatch, vault_id: str = "c" * 32) -> str:
+    """Cofre no formato ``version`` (de uma versão anterior do Lume), com dono (ana@example.com),
+    um banco, uma categoria e um lançamento gravados direto no SQLite, como aquela versão fazia."""
+    folder = registry.vaults_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{vault_id}.db"
+    key = crypto.new_data_key()
+    with monkeypatch.context() as m:
+        m.setattr(store, "SCHEMA_VERSION", version)
+        with store.connect(path) as conn:
+            store.migrate(conn)
+            with store.transaction(conn):
+                for k, v in (("vault_id", vault_id), ("name", "Antigo"), ("revision", "1")):
+                    store.set_meta(conn, k, v)
+                conn.execute(
+                    "INSERT INTO owner (id, first_name, last_name, email, photo, password_hash,"
+                    " key_wrap, created_at, updated_at, password_changed_at)"
+                    " VALUES ('o1', 'Ana', 'Lima', 'ana@example.com', NULL, ?, ?, ?, ?, ?)",
+                    (
+                        crypto.hash_password(PASSWORD),
+                        crypto.wrap_key(key, PASSWORD, vault_id),
+                        NOW,
+                        NOW,
+                        NOW,
+                    ),
+                )
+                conn.execute(
+                    "INSERT INTO banks (id, name, kind, color, initial_balance, is_primary,"
+                    " created_at, updated_at) VALUES ('b1', 'Nubank', 'digital', '#000000', 0, 1,"
+                    " ?, ?)",
+                    (NOW, NOW),
+                )
+                conn.execute(
+                    "INSERT INTO categories (id, kind, name_key, icon, color, created_at,"
+                    " updated_at) VALUES ('c1', 'expense', 'groceries', 'cart', '#000000', ?, ?)",
+                    (NOW, NOW),
+                )
+                conn.execute(
+                    "INSERT INTO transactions (id, kind, amount, date, bank_id, category_id,"
+                    " counterparty, created_at, updated_at) VALUES ('t1', 'expense', 4590,"
+                    " '2026-01-10', 'b1', 'c1', 'Mercado', ?, ?)",
+                    (NOW, NOW),
+                )
+    return vault_id
+
+
+def new_vault(name="Pessoal", email="maria@example.com", data=None):
     session, _code = new_vault_with_code(name, email, data)
     return session
 
 
-def new_vault_with_code(name="Pessoal", email="gui@example.com", data=None):
+def new_vault_with_code(name="Pessoal", email="maria@example.com", data=None):
     return service.create(
         name=name,
-        first_name="Guilherme",
-        last_name="Henn",
+        first_name="Maria",
+        last_name="Souza",
         email=email,
         password=PASSWORD,
         data=data if data is not None else state(),
@@ -168,19 +231,19 @@ def test_criar_listar_e_entrar(isolated_settings):
     info = service.session_info(session)
     assert info["vault"]["name"] == "Pessoal"
     assert info["vault"]["entries"] == 2
-    assert info["vault"]["initials"] == "GH"
-    assert info["vault"]["emailHint"] == "g•••@example.com"
-    assert info["account"]["email"] == "gui@example.com"
+    assert info["vault"]["initials"] == "MS"
+    assert info["vault"]["emailHint"] == "m••••@example.com"
+    assert info["account"]["email"] == "maria@example.com"
     assert info["settings"]["language"] == "pt"
     assert info["revision"] == 1
 
     listed = registry.list_vaults()
     assert [v.name for v in listed] == ["Pessoal"]
-    assert "gui@example.com" not in str(listed[0].public())  # a lista não mostra o e-mail inteiro
+    assert "maria@example.com" not in str(listed[0].public())  # a lista não mostra o e-mail inteiro
 
     service.logout(session.token)
     assert SESSIONS.get(session.token) is None
-    again = service.login(session.vault_id, " GUI@Example.com ", PASSWORD)
+    again = service.login(session.vault_id, " MARIA@Example.com ", PASSWORD)
     assert SESSIONS.get(again.token) is again
     assert again.data_key == session.data_key
 
@@ -190,13 +253,13 @@ def test_entrar_com_dados_errados_e_limite_de_tentativas():
     vault_id = session.vault_id
     for _ in range(5):
         with pytest.raises(service.ServiceError) as err:
-            service.login(vault_id, "gui@example.com", "senha-errada")
+            service.login(vault_id, "maria@example.com", "senha-errada")
         assert err.value.code == "bad-credentials"
     with pytest.raises(service.ServiceError) as err:
         service.login(vault_id, "outro@example.com", PASSWORD)  # e-mail errado também conta
     assert err.value.code == "bad-credentials"
     with pytest.raises(service.ServiceError) as err:
-        service.login(vault_id, "gui@example.com", PASSWORD)
+        service.login(vault_id, "maria@example.com", PASSWORD)
     assert err.value.code == "throttled"
     assert err.value.retry_after and err.value.retry_after > 0
 
@@ -257,7 +320,7 @@ def test_varios_cofres_com_o_mesmo_email():
     b = new_vault("Empresa")
     assert a.vault_id != b.vault_id
     assert {v.name for v in registry.list_vaults()} == {"Pessoal", "Empresa"}
-    service.login(b.vault_id, "gui@example.com", PASSWORD)
+    service.login(b.vault_id, "maria@example.com", PASSWORD)
 
 
 def test_sessao_expira_por_inatividade():
@@ -415,22 +478,23 @@ def test_dados_grandes():
 
 def test_perfil_foto_e_troca_de_email():
     session = new_vault()
-    photo = "data:image/jpeg;base64," + "A" * 400
+    # "/9j/" é o começo de todo JPEG (FF D8 FF): o conteúdo tem de ser do tipo declarado.
+    photo = "data:image/jpeg;base64,/9j/" + "A" * 396
     acc = service.update_account(
         session,
-        first_name="  Gui  ",
-        last_name="Henn",
-        email="gui@example.com",
+        first_name="  Maria  ",
+        last_name="Souza",
+        email="maria@example.com",
         photo=photo,
         current_password=None,
     )
-    assert acc["firstName"] == "Gui"
+    assert acc["firstName"] == "Maria"
     assert acc["photo"] == photo
     assert registry.list_vaults()[0].photo == photo
     with pytest.raises(service.ServiceError) as err:
         service.update_account(
             session,
-            first_name="Gui",
+            first_name="Maria",
             last_name="",
             email="novo@example.com",
             photo=photo,
@@ -439,7 +503,7 @@ def test_perfil_foto_e_troca_de_email():
     assert err.value.code == "bad-password"
     acc = service.update_account(
         session,
-        first_name="Gui",
+        first_name="Maria",
         last_name="",
         email="novo@example.com",
         photo=None,
@@ -473,15 +537,15 @@ def test_perfil_foto_e_troca_de_email():
 
 def test_trocar_senha_mantem_esta_sessao_e_encerra_as_outras():
     session = new_vault()
-    other = service.login(session.vault_id, "gui@example.com", PASSWORD)
+    other = service.login(session.vault_id, "maria@example.com", PASSWORD)
     service.set_mail(
         session,
         provider="gmail",
         host="",
         port=0,
         security="",
-        username="gui@gmail.com",
-        from_name="Gui",
+        username="maria@gmail.com",
+        from_name="Maria",
         password="app-pass-1",
     )
     with pytest.raises(service.ServiceError) as err:
@@ -495,9 +559,9 @@ def test_trocar_senha_mantem_esta_sessao_e_encerra_as_outras():
     assert SESSIONS.get(other.token) is None
     assert SESSIONS.get(session.token) is session
     with pytest.raises(service.ServiceError):
-        service.login(session.vault_id, "gui@example.com", PASSWORD)
+        service.login(session.vault_id, "maria@example.com", PASSWORD)
     LOGIN_THROTTLE.success(session.vault_id)
-    reopened = service.login(session.vault_id, "gui@example.com", "nova-senha-456")
+    reopened = service.login(session.vault_id, "maria@example.com", "nova-senha-456")
     # a senha do e-mail continua legível com a nova senha (mesma chave de dados)
     config, _ = service._mail_config(reopened)
     assert config.password == "app-pass-1"
@@ -516,7 +580,7 @@ def test_renomear_e_excluir_cofre_vai_para_a_lixeira(isolated_settings):
     backups = list((isolated_settings / "backups" / "cofres" / session.vault_id).glob("*.db"))
     assert len(backups) == 1
     with store.connect(trashed[0], readonly=True) as conn:
-        assert store.read_owner(conn).first_name == "Guilherme"  # nada se perdeu
+        assert store.read_owner(conn).first_name == "Maria"  # nada se perdeu
 
 
 def test_arquivo_ilegivel_aparece_marcado(isolated_settings):
@@ -526,7 +590,7 @@ def test_arquivo_ilegivel_aparece_marcado(isolated_settings):
     states = {v.id: v.status for v in registry.list_vaults()}
     assert states["f" * 32] == "error"
     with pytest.raises(service.ServiceError) as err:
-        service.login("f" * 32, "gui@example.com", PASSWORD)
+        service.login("f" * 32, "maria@example.com", PASSWORD)
     assert err.value.code == "unreadable"
 
 
@@ -537,7 +601,7 @@ def test_migracao_de_cofre_antigo_faz_backup_antes(isolated_settings, monkeypatc
     monkeypatch.setitem(store._MIGRATIONS, current + 1, "CREATE TABLE nova (id TEXT PRIMARY KEY)")
     monkeypatch.setattr(store, "SCHEMA_VERSION", current + 1)
     assert registry.summary(path).status == "needs-update"
-    service.login(session.vault_id, "gui@example.com", PASSWORD)
+    service.login(session.vault_id, "maria@example.com", PASSWORD)
     with store.connect(path, readonly=True) as conn:
         assert store.schema_version(conn) == current + 1
     backups = list(
@@ -592,8 +656,8 @@ def test_configurar_e_enviar_email_com_anexo():
         host="ignorado",
         port=1,
         security="none",
-        username="gui@gmail.com",
-        from_name="Guilherme",
+        username="maria@gmail.com",
+        from_name="Maria",
         password="app-pass-1",
     )
     assert public == {
@@ -601,8 +665,8 @@ def test_configurar_e_enviar_email_com_anexo():
         "host": "smtp.gmail.com",
         "port": 587,
         "security": "starttls",
-        "username": "gui@gmail.com",
-        "fromName": "Guilherme",
+        "username": "maria@gmail.com",
+        "fromName": "Maria",
         "hasPassword": True,
         "updatedAt": public["updatedAt"],
     }
@@ -622,12 +686,12 @@ def test_configurar_e_enviar_email_com_anexo():
         ],
         sender=sender,
     )
-    assert to == "gui@example.com"
+    assert to == "maria@example.com"
     client, message = _FakeSMTP.sent[0]
     assert client.calls[:3] == ["ehlo", "starttls", "ehlo"]
-    assert ("login", "gui@gmail.com") in client.calls
-    assert message["To"] == "gui@example.com"
-    assert message["From"] == "Guilherme <gui@gmail.com>"
+    assert ("login", "maria@gmail.com") in client.calls
+    assert message["To"] == "maria@example.com"
+    assert message["From"] == "Maria <maria@gmail.com>"
     names = [part.get_filename() for part in message.iter_attachments()]
     assert names == ["lume-ir-2026.xlsx"]
 
@@ -638,20 +702,20 @@ def test_configurar_e_enviar_email_com_anexo():
         host="smtp.exemplo.com.br",
         port=465,
         security="ssl",
-        username="gui",
+        username="maria",
         from_name="",
         password=None,
     )
     config, _ = service._mail_config(session)
     assert config.password == "app-pass-1"
-    assert config.from_address == "gui@example.com"  # usuário sem @: usa o e-mail do cofre
+    assert config.from_address == "maria@example.com"  # usuário sem @: usa o e-mail do cofre
     service.set_mail(
         session,
         provider="custom",
         host="smtp.exemplo.com.br",
         port=465,
         security="ssl",
-        username="gui",
+        username="maria",
         from_name="",
         password="trocada",
     )
@@ -762,7 +826,7 @@ def test_envio_real_por_smtp_local():
         mailer.send(
             config,
             mailer.Outgoing(
-                "gui@example.com",
+                "maria@example.com",
                 "Relatório",
                 "Olá",
                 attachments=[mailer.Attachment("a.csv", "text/csv", b"a;b\n1;2")],

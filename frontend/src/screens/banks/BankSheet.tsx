@@ -1,7 +1,7 @@
 // Folha de cadastro e edição de banco: nome (sem repetir outro), tipo, código COMPE, saldo
 // inicial, principal e cor. Fechar com algo preenchido pergunta antes de descartar.
 
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { LuTrash2 } from 'react-icons/lu'
 import { PALETTE } from '../../data/catalog'
 import { BANK_KINDS, DataError, LIMITS, type BankInput } from '../../data/model'
@@ -31,24 +31,55 @@ export function BankSheet({ bank, onClose, onDelete }: { bank?: Bank; onClose: (
   const [form, setForm] = useState<BankInput>(initial)
   const [error, setError] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  /** Já fechando: um segundo envio (clique duplo em Salvar) não grava de novo. */
+  const leaving = useRef(false)
   const nameField = useMemo(() => ({ get current() { return document.getElementById('bank-name') } }), [])
-  const dirty = (Object.keys(initial) as (keyof BankInput)[]).some((k) => form[k] !== initial[k])
+  const changedKeys = (Object.keys(initial) as (keyof BankInput)[]).filter((k) => form[k] !== initial[k])
+  const dirty = changedKeys.length > 0
   const cash = form.kind === 'cash'
+  // O banco como está agora: outra aba pode tê-lo mudado (ou excluído) depois que a folha abriu.
+  const current = bank ? data.banks.find((b) => b.id === bank.id) : undefined
+  const missing = Boolean(bank) && !current
 
   const close = () => {
     setOpen(false)
     window.setTimeout(onClose, 280)
   }
+
+  // Excluído em outra aba com a folha aberta: avisa e fecha, junto com a pergunta de descartar.
+  // Antes, a folha ficava, e Salvar dizia "Não deu para salvar. Confira os campos.".
+  useEffect(() => {
+    if (!missing || !open || leaving.current) return
+    leaving.current = true
+    setConfirmDiscard(false)
+    toast.error(t('errors.notFound'))
+    close()
+  }, [missing, open, t])
   const requestClose = () => (dirty ? setConfirmDiscard(true) : close())
   const set = <K extends keyof BankInput>(key: K, value: BankInput[K]) => setForm((f) => ({ ...f, [key]: value }))
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    if (leaving.current) return
     try {
-      actions.saveBank({ ...form, id: bank?.id })
+      // Só o que a pessoa mudou aqui vai sobre o banco como está agora. Antes, a folha gravava todos
+      // os campos de quando abriu: uma junção feita na outra aba (saldo inicial somado, principal)
+      // sumia ao salvar só o nome, e o saldo total mudava.
+      const base: BankInput = current
+        ? { name: current.name, code: current.code ?? '', kind: current.kind, color: current.color, initialBalance: current.initialBalance, isPrimary: current.isPrimary }
+        : form
+      const changes = Object.fromEntries(changedKeys.map((k) => [k, form[k]])) as Partial<BankInput>
+      actions.saveBank({ ...base, ...changes, id: bank?.id })
+      leaving.current = true
       toast(t('banks.saved'))
       close()
     } catch (err) {
+      if (err instanceof DataError && err.code === 'not-found') {
+        leaving.current = true
+        toast.error(t('errors.notFound'))
+        close()
+        return
+      }
       if (err instanceof DataError && err.code === 'duplicate') setError(t('banks.duplicate'))
       else if (err instanceof DataError && err.field === 'name') setError(t('form.errors.name'))
       else if (err instanceof DataError && err.code === 'limit') toast.error(t('banks.limit', { max: LIMITS.banks }))
@@ -120,9 +151,10 @@ export function BankSheet({ bank, onClose, onDelete }: { bank?: Bank; onClose: (
                   id="bank-code"
                   inputMode="numeric"
                   value={form.code ?? ''}
-                  maxLength={3}
                   placeholder="000"
-                  onChange={(e) => set('code', e.target.value.replace(/\D/g, ''))}
+                  // Sem maxLength: ele cortava o texto colado antes de tirar o que não é dígito
+                  // (" 341" virava "34", e "034" ao sair; "Banco 033" ficava vazio).
+                  onChange={(e) => set('code', e.target.value.replace(/\D/g, '').slice(0, 3))}
                   onBlur={() => form.code && set('code', form.code.padStart(3, '0'))}
                   className="tabular"
                 />

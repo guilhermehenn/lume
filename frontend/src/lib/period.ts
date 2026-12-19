@@ -39,7 +39,7 @@ export function periodFor(preset: PeriodPreset, now = new Date(), custom?: { fro
 
 /**
  * Meses (AAAA-MM) cobertos por um período, em ordem. Sem teto: quem desenha um gráfico escolhe
- * quantos mostrar (antes o teto de 36 cortava os meses mais recentes e distorcia as médias).
+ * quantos mostrar (um teto cortaria os meses mais recentes e distorceria as médias).
  */
 export function monthsBetween(from: ISODate, to: ISODate): MonthKey[] {
   const out: MonthKey[] = []

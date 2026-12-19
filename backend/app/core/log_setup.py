@@ -6,6 +6,8 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from app.core.terminal import ConsoleLogHandler, QuietServerFilter, terminal
+
 _MARKER = "_lume_configured"
 _FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 
@@ -15,9 +17,14 @@ def setup_logging(level: str, logs_dir: Path) -> None:
     if getattr(root, _MARKER, False):
         return
     root.setLevel(level)
+    # O Alembic anuncia cada plugin e a conexão em INFO: ruído na janela de quem só abriu o app.
+    if root.level > logging.DEBUG:
+        logging.getLogger("alembic").setLevel(logging.WARNING)
 
-    console = logging.StreamHandler()
-    console.setFormatter(logging.Formatter("%(levelname)-7s %(message)s"))
+    # Na janela, no padrão dos scripts (app/core/terminal.py); no arquivo, o formato completo.
+    console = ConsoleLogHandler(terminal())
+    if root.level > logging.DEBUG:
+        console.addFilter(QuietServerFilter())
     root.addHandler(console)
 
     logs_dir.mkdir(parents=True, exist_ok=True)

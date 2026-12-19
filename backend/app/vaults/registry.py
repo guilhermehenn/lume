@@ -12,7 +12,6 @@ import contextlib
 import logging
 import os
 import re
-import shutil
 import sqlite3
 import threading
 import time
@@ -29,7 +28,9 @@ from app.vaults import crypto, models, store
 log = logging.getLogger(__name__)
 
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
-_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
+#: Sem ponto no começo, no fim ou dois seguidos ("ana@gmail..com", "ana@gmail.com."). A mesma
+#: expressão, letra por letra, de `isValidEmail` em `frontend/src/lib/password.ts` (há teste).
+_EMAIL_RE = re.compile(r"^(?!\.)[^\s@]{1,64}(?<!\.)@(?!\.)[^\s@]+\.[^\s@.]{2,}$")
 _PHOTO_RE = re.compile(r"^data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$")
 MAX_PHOTO_BYTES = 300 * 1024
 
@@ -97,7 +98,7 @@ def remove_stale_temp_files(max_age_seconds: float = 0) -> int:
 # ---------------------------------------------------------------- validações comuns
 
 
-_ZWJ = "\u200d"  # junta emojis (👨‍👩‍👧): é um caractere de formato, mas legítimo
+_ZWJ = "\u200d"  # junta emojis numa família (homem, ZWJ, mulher...): formato, mas legítimo
 
 
 def clean_text(value: str, max_len: int) -> str:
@@ -112,15 +113,45 @@ def clean_text(value: str, max_len: int) -> str:
     return re.sub(r"\s+", " ", text).strip()[:max_len].strip()
 
 
+#: Invisíveis que não são de controle nem de formato: preenchimentos do hangul, U+034F, seletores de
+#: variação, o braille vazio. A mesma lista de `INVISIBLE` em `frontend/src/lib/password.ts`.
+_INVISIBLE = re.compile(
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
+    r"\U000e0100-\U000e01ef]"
+)
+
+
+def without_invisible(value: str) -> str:
+    """Sem os caracteres de formato (U+200B, U+202E…) e os outros invisíveis; os de controle ficam,
+    para quem confere recusar (o usuário do e-mail de envio com quebra de linha)."""
+    return _INVISIBLE.sub("", "".join(ch for ch in value or "" if unicodedata.category(ch) != "Cf"))
+
+
+def _visible(value: str) -> str:
+    """Sem caracteres de controle e de formato (U+200B, U+202E…) nem os outros invisíveis: um
+    e-mail com um deles colado era aceito, e depois ninguém conseguia entrar digitando o que via."""
+    return without_invisible("".join(ch for ch in value or "" if unicodedata.category(ch) != "Cc"))
+
+
 def normalize_email(value: str) -> str:
-    return unicodedata.normalize("NFC", (value or "").strip()).lower()
+    # Também na comparação da entrada: um cofre criado antes com um invisível no e-mail aceita o
+    # e-mail digitado.
+    return unicodedata.normalize("NFC", _visible(value).strip()).lower()
 
 
 def validate_email(value: str) -> str:
-    email = unicodedata.normalize("NFC", (value or "").strip())
-    if len(email) > 254 or not _EMAIL_RE.match(email):
+    email = unicodedata.normalize("NFC", _visible(value).strip())
+    if len(email) > 254 or not _EMAIL_RE.match(email) or ".." in email:
         raise RegistryError("invalid-email", "E-mail inválido.")
     return email
+
+
+def is_email(value: str) -> bool:
+    try:
+        validate_email(value)
+    except RegistryError:
+        return False
+    return True
 
 
 def validate_photo(value: str | None) -> str | None:
@@ -135,7 +166,18 @@ def validate_photo(value: str | None) -> str | None:
         raise RegistryError("invalid-photo", "Foto inválida.") from exc
     if len(raw) > MAX_PHOTO_BYTES:
         raise RegistryError("photo-too-big", "A foto passou de 300 KB.")
+    # O conteúdo tem de ser do tipo declarado: qualquer coisa rotulada como imagem apareceria
+    # como imagem quebrada na tela de entrada e no menu da conta.
+    if not _PHOTO_SIGNATURES[match.group(1)](raw):
+        raise RegistryError("invalid-photo", "Foto inválida.")
     return value
+
+
+_PHOTO_SIGNATURES = {
+    "jpeg": lambda raw: raw.startswith(b"\xff\xd8\xff"),
+    "png": lambda raw: raw.startswith(b"\x89PNG"),
+    "webp": lambda raw: raw[:4] == b"RIFF" and raw[8:12] == b"WEBP",
+}
 
 
 def validate_password(value: str) -> str:
@@ -146,7 +188,7 @@ def validate_password(value: str) -> str:
 
 
 def email_hint(email: str) -> str:
-    """Dica do e-mail para a tela de entrada: g••••@gmail.com."""
+    """Dica do e-mail para a tela de entrada: m••••@gmail.com."""
     local, _, domain = email.partition("@")
     if not local:
         return ""
@@ -250,7 +292,7 @@ def summary(path: Path) -> VaultSummary:
                 photo=owner.photo,
                 created_at=store.get_meta(conn, "created_at", "") or "",
                 last_opened_at=store.get_meta(conn, "last_opened_at"),
-                entries=counts["transactions"] + counts["investments"],
+                entries=counts["transactions"] + counts["investments"] + counts["transfers"],
                 status=status,
             )
     except (sqlite3.Error, store.VaultError, OSError) as exc:
@@ -302,6 +344,11 @@ def create_vault(
     Tudo é gravado num arquivo temporário (``<id>.creating``), que só vira ``<id>.db`` depois
     de fechado. Assim a lista de cofres nunca mostra um cofre pela metade, e uma falha no
     meio (disco cheio, energia) não deixa lixo com cara de cofre.
+
+    O trabalho pesado (scrypt da senha e da chave, gravar o arquivo) fica fora da trava dos
+    nomes; dentro dela só a conferência final do nome e a troca de nome do arquivo, para dois
+    cofres criados ao mesmo tempo não esperarem um o scrypt do outro. Um nome repetido é
+    recusado logo, antes do trabalho pesado, e de novo na trava.
     """
     name = clean_text(name, 60)
     first_name = clean_text(first_name, 40)
@@ -313,13 +360,40 @@ def create_vault(
     email = validate_email(email)
     validate_password(password)
     ensure_dirs()
-    with _NAMES_LOCK:
-        if name_taken(name):
-            raise RegistryError("name-taken", "Já existe um cofre com esse nome.")
-        return _create_file(name, first_name, last_name, email, password, data, settings)
+    if name_taken(name):
+        raise RegistryError("name-taken", "Já existe um cofre com esse nome.")
+    created, temp = _write_temp_file(name, first_name, last_name, email, password, data, settings)
+    try:
+        with _NAMES_LOCK:
+            if name_taken(name):
+                raise RegistryError("name-taken", "Já existe um cofre com esse nome.")
+            os.replace(temp, created.path)
+            paths.fsync_dir(created.path.parent)
+    except OSError as exc:
+        _remove_files(temp)
+        log.error("Falha ao criar cofre: %s", exc)
+        raise _storage_error() from exc
+    except BaseException:
+        _remove_files(temp)
+        raise
+    paths.secure_file(created.path)
+    log.info("Cofre criado: %s", created.vault_id)
+    return created
 
 
-def _create_file(
+def _fsync_file(path: Path) -> None:
+    """Grava no disco o conteúdo do arquivo (``rb+``: no Windows o fsync exige escrita)."""
+    with path.open("rb+") as handle:
+        os.fsync(handle.fileno())
+
+
+def _storage_error() -> RegistryError:
+    return RegistryError(
+        "storage", "Não foi possível gravar o cofre no disco. Confira o espaço livre."
+    )
+
+
+def _write_temp_file(
     name: str,
     first_name: str,
     last_name: str,
@@ -327,8 +401,8 @@ def _create_file(
     password: str,
     data: models.DataState | None,
     settings: models.SettingsPatch | None,
-) -> Created:
-
+) -> tuple[Created, Path]:
+    """Grava o cofre completo em ``<id>.creating`` (fora da lista). Devolve cofre e temporário."""
     vault_id = uuid.uuid4().hex
     final = vaults_dir() / f"{vault_id}.db"
     temp = vaults_dir() / f"{vault_id}.creating"
@@ -350,6 +424,9 @@ def _create_file(
     )
     try:
         with store.connect(temp) as conn:
+            # O temporário ainda não é um cofre: sem fsync a cada etapa (eram 6 ou 7). O arquivo
+            # inteiro vai para o disco de uma vez, logo abaixo, antes de virar <id>.db.
+            conn.execute("PRAGMA synchronous=OFF")
             store.migrate(conn)
             with store.transaction(conn):
                 for key, value in (
@@ -366,21 +443,19 @@ def _create_file(
             revision = store.replace_state(conn, data) if data is not None else 0
             # Arquivo único e completo antes de entrar na lista (sem -wal pendente).
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        os.replace(temp, final)
-    except sqlite3.Error as exc:
+        _fsync_file(temp)
+    except (sqlite3.Error, OSError) as exc:
+        # Disco cheio, pasta sem permissão, antivírus segurando o arquivo: mensagem clara (503)
+        # em vez de erro interno, e nada pela metade fica para trás.
         _remove_files(temp)
         log.error("Falha ao criar cofre: %s", exc)
-        raise RegistryError(
-            "storage", "Não foi possível gravar o cofre no disco. Confira o espaço livre."
-        ) from exc
+        raise _storage_error() from exc
     except BaseException:
         _remove_files(temp)
         raise
     finally:
         _remove_files(temp, keep_main=True)
-    paths.secure_file(final)
-    log.info("Cofre criado: %s", vault_id)
-    return Created(vault_id, final, data_key, owner, revision, recovery_code)
+    return Created(vault_id, final, data_key, owner, revision, recovery_code), temp
 
 
 def rename_vault(vault_id: str, name: str) -> VaultSummary:
@@ -396,13 +471,58 @@ def rename_vault(vault_id: str, name: str) -> VaultSummary:
     return summary(path)
 
 
-def touch_opened(vault_id: str) -> None:
-    with store.connect(path_for(vault_id)) as conn, store.transaction(conn):
-        store.set_meta(conn, "last_opened_at", store.utcnow())
+def touch_opened(vault_id: str) -> bool:
+    """Marca quando o cofre foi aberto (ordena a lista da tela de entrada).
+
+    É só informação: se não der para gravar (disco cheio, arquivo somente leitura), a entrada no
+    cofre continua e o problema aparece ao salvar, com a mensagem de sempre. Devolve se gravou.
+    """
+    try:
+        with store.connect(path_for(vault_id)) as conn, store.transaction(conn):
+            store.set_meta(conn, "last_opened_at", store.utcnow())
+    except (sqlite3.Error, OSError) as exc:
+        log.warning("Cofre %s: não deu para marcar a abertura: %s", vault_id, exc)
+        return False
+    return True
+
+
+#: Quanto esperar por um cofre preso por outro programa antes de desistir de movê-lo.
+BUSY_WAIT_SECONDS = 5.0
+#: No Windows, um arquivo aberto por outro programa não troca de nome: 32 (em uso), 33 (trecho
+#: travado) e 5 (acesso negado, que o antivírus também causa enquanto lê o arquivo).
+_BUSY_WINERRORS = frozenset({5, 32, 33})
+
+
+def _rename_when_free(source: Path, target: Path) -> float:
+    """Troca o nome de ``source`` para ``target``, esperando o arquivo ser solto.
+
+    No Windows, um arquivo aberto por outro programa não troca de nome (WinError 32), e algum
+    programa (o antivírus, por exemplo) pode estar lendo o cofre logo depois de uma gravação (a do
+    checkpoint, aqui): excluir logo depois de gravar falhava com erro 500.
+    Sem ``shutil.move``: com o nome preso, ele copiava o cofre para a lixeira e falhava ao apagar
+    o original, deixando o cofre na lista e uma cópia solta na lixeira. A lixeira fica dentro da
+    pasta dos cofres (o mesmo disco), então trocar o nome basta. Devolve quantos segundos esperou.
+    """
+    start = time.monotonic()
+    pause = 0.05
+    while True:
+        try:
+            os.replace(source, target)
+            return time.monotonic() - start
+        except PermissionError as exc:
+            waited = time.monotonic() - start
+            if getattr(exc, "winerror", None) not in _BUSY_WINERRORS or waited >= BUSY_WAIT_SECONDS:
+                raise
+        time.sleep(pause)
+        pause = min(pause * 2, 0.5)
 
 
 def move_to_trash(vault_id: str, now: datetime | None = None) -> Path:
-    """Tira o cofre da lista sem apagar: o arquivo vai para a lixeira."""
+    """Tira o cofre da lista sem apagar: o arquivo vai para a lixeira.
+
+    Se outro programa prender o arquivo por mais de ``BUSY_WAIT_SECONDS``, nada muda (o cofre
+    continua na lista, sem cópia na lixeira) e o erro é ``storage``, para tentar de novo.
+    """
     path = path_for(vault_id)
     with store.connect(path) as conn:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -410,9 +530,19 @@ def move_to_trash(vault_id: str, now: datetime | None = None) -> Path:
     ensure_dirs()
     stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
     target = trash_dir() / f"{vault_id}_{stamp}.db"
-    shutil.move(str(path), str(target))
+    try:
+        waited = _rename_when_free(path, target)
+    except OSError as exc:
+        log.warning("Cofre %s não foi para a lixeira: %s", vault_id, exc)
+        raise RegistryError(
+            "storage",
+            "O arquivo do cofre está em uso por outro programa. Nada foi excluído: tente de novo.",
+        ) from exc
     _remove_files(path, keep_main=True)
-    log.info("Cofre %s movido para a lixeira", vault_id)
+    if waited >= 0.05:
+        log.info("Cofre %s movido para a lixeira (esperou %.1f s: em uso)", vault_id, waited)
+    else:
+        log.info("Cofre %s movido para a lixeira", vault_id)
     return target
 
 
