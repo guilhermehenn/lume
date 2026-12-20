@@ -20,6 +20,12 @@ API mudam de um jeito incompatível, MENOR para funcionalidades novas, CORREÇÃ
 - Teste de Bancos a 390 px: nome e saldo medidos de uma vez só. Medidos separados, logo depois da
   troca de tamanho, às vezes um saía antes e o outro depois de a lista se mover.
 
+### Segurança
+
+- Zod 4.6.6 (antes 3.25.76): a validação de um backup restaurado podia esgotar a memória com uma
+  lista enorme dentro do arquivo (alerta GHSA-mrhx-c7xc-m3w5). Só afetava a restauração de um
+  backup escolhido pela pessoa.
+
 ## [1.5.14] - 2026-12-19
 
 Formato do cofre: 5.
