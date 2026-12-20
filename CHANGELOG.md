@@ -12,6 +12,14 @@ API mudam de um jeito incompatível, MENOR para funcionalidades novas, CORREÇÃ
 - Notas das versões na página de Releases com cada parágrafo numa linha só (antes, cada quebra
   de linha do `CHANGELOG.md` aparecia na página).
 
+### Corrigido
+
+- Testes no navegador: o processo dos testes e o navegador agora usam o mesmo fuso. No CI, em UTC,
+  das 21h à meia-noite de Brasília os testes já estavam no dia seguinte, e cinco testes de datas
+  falhavam ("Em 3 dias" onde o app mostrava, certo, "Em 4 dias").
+- Teste de Bancos a 390 px: nome e saldo medidos de uma vez só. Medidos separados, logo depois da
+  troca de tamanho, às vezes um saía antes e o outro depois de a lista se mover.
+
 ## [1.5.14] - 2026-12-19
 
 Formato do cofre: 5.
