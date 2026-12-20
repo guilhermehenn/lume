@@ -113,7 +113,7 @@ Variáveis dos testes no navegador:
   `frontend/dist`, numa pasta de dados temporária apagada ao sair. Os cofres dos testes nunca tocam
   nos seus dados.
 - **Configuração** (`playwright.config.ts`): computador de 1440 × 900, português do Brasil, fuso de
-  São Paulo, tema escuro; 60 s por teste e 7 s por conferência; rastro guardado quando falha
+  São Paulo (`FUSO_DOS_TESTES`, no navegador e no processo dos testes), tema escuro; 60 s por teste e 7 s por conferência; rastro guardado quando falha
   (`test-results/`). O celular é testado com `page.setViewportSize({ width: 390, height: 844 })`.
 - **`fixtures.ts`** (importe `test` e `expect` daqui, não do Playwright):
 
@@ -205,6 +205,8 @@ para ver as outras falharem.
 |---|---|
 | **Último dia do mês:** "amanhã" cai no mês seguinte e some da tela do mês | Fixe o relógio no meio do mês quando o teste precisa de hoje e amanhã juntos (veja `transactions.spec.ts`) |
 | **Noite no Brasil:** em UTC já é o dia seguinte | Rode com `LUME_E2E_NOW=2026-06-15T21:30:00` |
+| **Fuso do processo dos testes:** `TODAY`, `new Date()` e as funções de `src/lib/dates` nos testes usam o fuso do Node; o app, o do navegador. Com fusos diferentes (o CI roda em UTC), das 21h à meia-noite de Brasília os testes já estão no dia seguinte | `playwright.config.ts` põe os dois em `FUSO_DOS_TESTES`, e `timezone.spec.ts` confere a qualquer hora. Para testar outro fuso, mude a constante, nunca só o `timezoneId` |
+| **Duas medidas separadas** logo depois de `setViewportSize`: a lista ainda se move, e o segundo `boundingBox()` sai de outro quadro | Compare posições numa `evaluate` só e espere com `expect.poll` (veja `banks.spec.ts`, 390 px) |
 | **Avisos com "Desfazer"** ficam 10 s na tela (no máximo 3 ao mesmo tempo; o que está saindo depois de um clique em "Desfazer" não conta) | Deixe rápidos os passos entre a ação e o clique em "Desfazer" |
 | **Janelas de aviso** do Headless UI: o elemento raiz tem tamanho zero e conta como invisível | Espere um botão dentro do aviso, não o aviso |
 | **Animações** mudam medidas (a mola do aviso passa do tamanho final) | `page.emulateMedia({ reducedMotion: 'reduce' })` antes de medir |

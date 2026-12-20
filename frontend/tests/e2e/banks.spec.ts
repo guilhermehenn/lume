@@ -648,11 +648,20 @@ test.describe('Bancos: desfazer, duas janelas e saldos', () => {
       await expect.poll(problems, { message: `${width} px` }).toEqual([])
       // Um nome curto, com um saldo comum, continua com o saldo ao lado (a 360 e 320 px, com o uso
       // "3 lançamentos" inteiro embaixo do nome, o saldo de R$ 9.380,00 não cabe e desce).
+      // Nome e saldo medidos de uma vez só, no mesmo quadro: logo depois da troca de tamanho a lista
+      // ainda desce uns 35 px, e duas medidas separadas pegavam o nome antes e o saldo depois disso.
       if (width >= 390) {
-        const nubank = row(page, 'Nubank')
-        const name = (await nubank.getByText('Nubank', { exact: true }).boundingBox())!
-        const value = (await nubank.getByText(/R\$\s9\.380,00/).boundingBox())!
-        expect(value.y, `${width} px`).toBeLessThan(name.y + name.height)
+        const sameLine = () =>
+          row(page, 'Nubank').evaluate((li) => {
+            const box = (test: (text: string) => boolean) => {
+              const found = [...li.querySelectorAll<HTMLElement>('*')].filter((el) => test(el.textContent ?? ''))
+              return found[found.length - 1].getBoundingClientRect()
+            }
+            const name = box((text) => text === 'Nubank')
+            const value = box((text) => /^R\$\s9\.380,00$/.test(text))
+            return value.top < name.bottom
+          })
+        await expect.poll(sameLine, { message: `${width} px` }).toBe(true)
       }
     }
   })
