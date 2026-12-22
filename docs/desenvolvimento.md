@@ -300,9 +300,9 @@ O Dependabot (`.github/dependabot.yml`) abre PRs mensais para as dependências d
 (`cooldown`); as atualizações de segurança não esperam e vêm agrupadas. No back-end, ele também
 sobe a versão mínima no `pyproject.toml`: confira se faz sentido antes de aprovar.
 
-O `main` só recebe mudanças por pull request, com os jobs Back-end (nos três sistemas), Front-end
-e Testes no navegador verdes e o CodeQL sem alerta de erro ou de gravidade alta. O merge é só por
-squash, com o título do PR.
+O `main` só recebe mudanças por pull request, com os jobs Back-end e Configuração (nos três
+sistemas), Front-end e Testes no navegador verdes e o CodeQL sem alerta de erro ou de gravidade
+alta. O merge é só por squash, com o título do PR.
 
 ## Lançar uma versão
 
