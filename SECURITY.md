@@ -1,66 +1,67 @@
-# Política de segurança
+# Security policy
 
-O Lume guarda dados financeiros pessoais. Levamos a segurança a sério, e relatos responsáveis
-são muito bem-vindos.
+Lume stores personal financial data. We take security seriously, and responsible reports are
+very welcome.
 
-## Versões com correções de segurança
+## Versions that receive security fixes
 
-| Versão | Recebe correções |
+| Version | Receives fixes |
 |---|---|
 | 1.5.x | ✅ |
-| 1.0.x | ❌ (atualize para a 1.5) |
-| 0.x | ❌ (atualize para a 1.5) |
+| 1.0.x | ❌ (update to 1.5) |
+| 0.x | ❌ (update to 1.5) |
 
-## Como relatar uma vulnerabilidade
+## How to report a vulnerability
 
-**Não abra uma issue pública.** Use o relato privado do GitHub:
+**Do not open a public issue.** Use GitHub's private reporting:
 
-1. Vá em [Security → Report a vulnerability](https://github.com/guilhermehenn/lume/security/advisories/new).
-2. Descreva o problema, os passos para reproduzir, a versão do Lume, o sistema operacional e o
-   impacto que você imagina.
-3. Se tiver uma prova de conceito, anexe. Use só dados de teste, nunca dados reais.
+1. Go to [Security → Report a vulnerability](https://github.com/guilhermehenn/lume/security/advisories/new).
+2. Describe the problem, the steps to reproduce it, the Lume version, the operating system and the
+   impact you expect.
+3. If you have a proof of concept, attach it. Use only test data, never real data.
 
-### O que esperar
+### What to expect
 
-| Etapa | Prazo-alvo |
+| Stage | Target time |
 |---|---|
-| Confirmação de recebimento | até 7 dias |
-| Avaliação inicial (confirmado ou não, gravidade) | até 14 dias |
-| Correção ou plano de correção para falhas graves | até 30 dias |
+| Acknowledgement of receipt | up to 7 days |
+| Initial assessment (confirmed or not, severity) | up to 14 days |
+| Fix or fix plan for serious flaws | up to 30 days |
 
-O Lume é mantido por voluntários; os prazos são metas, não garantias. Você recebe notícias do
-andamento e, se quiser, crédito no aviso de segurança e no `CHANGELOG.md` quando a correção sair.
+Lume is maintained by volunteers; the times above are goals, not guarantees. You will get news
+on the progress and, if you want, credit in the security advisory and in `CHANGELOG.md` when the
+fix is released.
 
-Pedimos que não divulgue a falha antes da correção (ou antes de 90 dias do relato, o que vier
-primeiro) e que não acesse, altere ou apague dados de outras pessoas.
+Please do not disclose the flaw before the fix (or before 90 days from the report, whichever
+comes first), and do not access, change or delete other people's data.
 
-## Escopo
+## Scope
 
-**Dentro do escopo:**
+**In scope:**
 
-- o servidor local: autenticação, sessões, limite de tentativas, proteção contra outros sites
-  (Host, Origin, cabeçalho `X-App-Request`, CSP);
-- a integridade dos cofres: gravação, validação, migrações, backups e restauração;
-- a criptografia da chave do cofre, do código de recuperação e da senha de app do e-mail;
-- o envio de e-mail e o acesso do back-end à internet (lista fixa de endereços);
-- os scripts de configuração e de inicialização.
+- the local server: authentication, sessions, rate limiting, protection against other sites
+  (Host, Origin, the `X-App-Request` header, CSP);
+- the integrity of the vaults: writes, validation, migrations, backups and restore;
+- the encryption of the vault key, the recovery code and the e-mail app password;
+- sending e-mail and the back end's internet access (fixed list of addresses);
+- the setup and startup scripts.
 
-**Fora do escopo (limites conhecidos):**
+**Out of scope (known limits):**
 
-- Quem já tem acesso à conta do usuário no computador. O arquivo do cofre **não é
-  criptografado**, por decisão de projeto; veja [docs/seguranca.md](docs/seguranca.md).
-- Ataques que exigem acesso físico ao computador ou um sistema operacional já comprometido.
-- Vulnerabilidades em dependências sem um caminho de exploração no Lume. Mesmo assim, avise:
-  atualizamos a dependência.
-- Expor o Lume na rede de propósito (por exemplo, com um proxy reverso). O servidor foi feito
-  para escutar só em `127.0.0.1`.
+- Anyone who already has access to the user's account on the computer. The vault file **is not
+  encrypted**, by design; see [docs/seguranca.md](docs/seguranca.md) (in Portuguese).
+- Attacks that require physical access to the computer or an already compromised operating system.
+- Vulnerabilities in dependencies with no exploitation path in Lume. Even so, let us know: we
+  update the dependency.
+- Exposing Lume on the network on purpose (for example, behind a reverse proxy). The server was
+  built to listen only on `127.0.0.1`.
 
-## Boas práticas para quem usa o Lume
+## Good practices for Lume users
 
-- Use uma senha forte para cada cofre e guarde o código de recuperação fora do computador.
-- Proteja a conta do computador com senha e ative a criptografia do disco (BitLocker no Windows,
-  FileVault no macOS).
-- Guarde os backups em local seguro: eles têm os mesmos dados do cofre.
-- Mantenha o Lume atualizado.
+- Use a strong password for each vault and keep the recovery code somewhere off the computer.
+- Protect the computer account with a password and turn on disk encryption (BitLocker on Windows,
+  FileVault on macOS).
+- Keep the backups in a safe place: they hold the same data as the vault.
+- Keep Lume up to date.
 
-O modelo de ameaças completo está em [docs/seguranca.md](docs/seguranca.md).
+The full threat model is in [docs/seguranca.md](docs/seguranca.md) (in Portuguese).
