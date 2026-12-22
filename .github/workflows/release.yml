@@ -117,7 +117,7 @@ jobs:
           out="$RUNNER_TEMP/pkg"
           mkdir -p "$out" "$SAIDA"
           git archive --format=tar --prefix=lume/ HEAD -- \
-            LICENSE NOTICE README.md SECURITY.md CHANGELOG.md .env.example \
+            LICENSE NOTICE README.md README.pt-BR.md SECURITY.md CHANGELOG.md .env.example \
             configurar-windows.bat configurar-macos.command configurar-linux.sh \
             iniciar-windows.bat iniciar-macos.command iniciar-linux.sh \
             backup-windows.bat backup-macos.command backup-linux.sh \
