@@ -4,283 +4,286 @@
 
 # Lume
 
-**Suas finanças, com clareza.**
+**Your finances, clearly.**
 
-App de finanças pessoais de código aberto que roda **no seu computador**.
-A interface abre no navegador, e os dados ficam em arquivos seus, sem nuvem e sem conta online.
+Open-source personal finance app that runs **on your own computer**.
+The interface opens in the browser, and your data stays in files you own, with no cloud and no online account.
 
-[![Versão](https://img.shields.io/github/v/release/guilhermehenn/lume?label=vers%C3%A3o&color=0A84FF)](https://github.com/guilhermehenn/lume/releases/latest)
-[![Licença: AGPL-3.0](https://img.shields.io/badge/licença-AGPL--3.0-blue)](LICENSE)
-[![Windows | macOS | Linux](https://img.shields.io/badge/Windows%2010%2F11%20%7C%20macOS%2012%2B%20%7C%20Linux-supported-lightgrey)](#instalação)
+[![Version](https://img.shields.io/github/v/release/guilhermehenn/lume?label=version&color=0A84FF)](https://github.com/guilhermehenn/lume/releases/latest)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![Windows | macOS | Linux](https://img.shields.io/badge/Windows%2010%2F11%20%7C%20macOS%2012%2B%20%7C%20Linux-supported-lightgrey)](#installation)
 [![CI](https://github.com/guilhermehenn/lume/actions/workflows/ci.yml/badge.svg)](https://github.com/guilhermehenn/lume/actions/workflows/ci.yml)
 
-[Site](https://uselume.app.br) · [Instalação](#instalação) · [Funcionalidades](#funcionalidades) · [Documentação](docs/README.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
+**English** · [Português](README.pt-BR.md)
 
-<img src="docs/img/inicio.png" alt="Tela inicial do Lume: contas chegando, resumo do mês, saldo nos bancos e cotações" width="900">
+[Website](https://uselume.app.br) · [Installation](#installation) · [Features](#features) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+<img src="docs/img/inicio.png" alt="Lume home screen: upcoming bills, month summary, bank balances and exchange rates" width="900">
 
 </div>
 
-> **In English:** Lume is an open-source personal finance app that runs locally on Windows,
-> macOS and Linux, with a browser-based interface and data stored in local SQLite files ("vaults"). It is
-> built for Brazil (Brazilian banks, income tax reports, BRL), and the interface is available in
-> Portuguese, English and Spanish. See [Instalação](#instalação) for setup; the technical
-> documentation is in Portuguese in [`docs/`](docs/README.md).
+> Lume is built for Brazil: Brazilian banks, income tax reports and BRL. The interface is available
+> in Portuguese, English and Spanish. The screenshots show the Portuguese interface, and the
+> technical documentation in [`docs/`](docs/README.md) is in Portuguese.
 
 ---
 
-## Sumário
+## Contents
 
-- [Por que o Lume](#por-que-o-lume)
-- [Funcionalidades](#funcionalidades)
-- [Telas](#telas)
-- [Instalação](#instalação)
-- [Primeiro uso](#primeiro-uso)
-- [Seus dados e backups](#seus-dados-e-backups)
-- [Privacidade e segurança](#privacidade-e-segurança)
-- [Desenvolvimento](#desenvolvimento)
-- [Documentação](#documentação)
-- [Roteiro](#roteiro)
-- [Como contribuir](#como-contribuir)
-- [Licença](#licença)
-- [Agradecimentos](#agradecimentos)
+- [Why Lume](#why-lume)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Installation](#installation)
+- [First use](#first-use)
+- [Your data and backups](#your-data-and-backups)
+- [Privacy and security](#privacy-and-security)
+- [Development](#development)
+- [Documentation](#documentation)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
+- [Acknowledgements](#acknowledgements)
 
-## Por que o Lume
+## Why Lume
 
-- **Seus dados, no seu computador.** Cada "cofre" é um arquivo SQLite numa pasta sua. Não há
-  servidor do Lume, conta online nem anúncios.
-- **Pensado para o Brasil.** Traz os principais bancos brasileiros já cadastrados, investimentos
-  com o Grupo e o Código da ficha Bens e Direitos e um pacote em Excel para o contador.
-- **Não perde dados.** Faz um backup verificado por dia e outro antes de qualquer operação que
-  troque tudo (restaurar, apagar, atualizar). Excluir um lançamento, um banco ou uma categoria
-  pode ser desfeito na hora.
-- **Bonito e rápido.** A interface é limpa, com tema escuro e claro, e se ajusta a janelas
-  estreitas. Foi testada com cofres de 100 mil lançamentos.
+- **Your data, on your computer.** Each "vault" is a SQLite file in a folder you own. There is no
+  Lume server, no online account and no ads.
+- **Made for Brazil.** It comes with the main Brazilian banks already set up, investments with the
+  Group and Code of the "Bens e Direitos" income tax form, and an Excel package for your accountant.
+- **Does not lose data.** It makes one verified backup a day and another before any operation that
+  replaces everything (restore, erase, update). Deleting a transaction, a bank or a category can be
+  undone right away.
+- **Clean and fast.** The interface is clean, with dark and light themes, and adapts to narrow
+  windows. It was tested with vaults of 100,000 transactions.
 
-## Funcionalidades
+## Features
 
-| Área | O que tem |
+| Area | What it has |
 |---|---|
-| **Início** | Resumo do mês (entrou, saiu, sobrou), contas chegando, saldo de hoje e o previsto, dólar, euro, Bitcoin, Ethereum, Selic, CDI e IPCA, notícias de investimentos, últimos e próximos lançamentos. |
-| **Lançamentos** | Despesas, receitas e investimentos numa lista por dia, com filtros por tipo, banco e categoria, e busca sem acento (inclusive pelo valor) em todos os meses. |
-| **Novo lançamento** | Valor digitado como no app do banco, sugestões de nomes já usados, "Salvar e criar outro", atalhos Hoje/Ontem, data digitada no formato do idioma ou escolhida no calendário do Lume, e Desfazer. |
-| **Cartões** | Compras à vista ou parceladas no cartão de crédito, cada parcela na fatura certa pelo dia do fechamento, faturas a pagar, limite disponível, quanto falta e antecipação de parcelas. |
-| **Lembretes** | Contas a pagar e a receber (uma vez, todo mês ou parceladas, inclusive as informais e sem data), com parcelas que faltam, pagamento parcial e "Pagar" que já cria o lançamento. |
-| **Investimentos** | 16 tipos (CDB, LCI/LCA, Tesouro, ações, FII, ETF, BDR, fundos, previdência, cripto…), carteira pelo custo médio, rendimentos, resultado em vendas e o código do IR de cada ativo. |
-| **Bancos e categorias** | 18 bancos, a Carteira e 24 categorias prontos, saldo por banco, junção de bancos e troca de categoria sem perder lançamentos. |
-| **Carteira e transferências** | Saques, depósitos e transferências entre contas (sem contar como despesa ou receita), pagar em dinheiro tirando da Carteira e conferir o dinheiro contado. |
-| **Relatórios** | Visão geral, por categoria, evolução de 12 meses, investimentos para o IR e relatório personalizado com filtros salvos. Todos imprimem ou viram PDF. |
-| **Exportar** | Pacote para o contador (.xlsx), CSVs, relatório anual e backup (.json) de tudo, com envio opcional pelo seu próprio e-mail. |
-| **Cofres** | Vários cofres independentes (você, a casa, a empresa), cada um com dono, e-mail, senha e código de recuperação. |
-| **Configurações** | Português, inglês e espanhol; real, dólar e euro; tema escuro, claro ou do sistema; "Ocultar valores" (tecla **H**). |
+| **Home** | Month summary (in, out, left over), upcoming bills, today's balance and the forecast, dollar, euro, Bitcoin, Ethereum, Selic, CDI and IPCA, investment news, latest and upcoming transactions. |
+| **Transactions** | Expenses, income and investments in a list grouped by day, with filters by type, bank and category, and accent-insensitive search (including by amount) across all months. |
+| **New transaction** | Amount typed as in a banking app, suggestions from names already used, "Save and add another", Today/Yesterday shortcuts, date typed in the language's format or picked from Lume's calendar, and Undo. |
+| **Cards** | Credit card purchases paid at once or in installments, each installment on the right statement by the closing day, statements to pay, available limit, amount left and early payment of installments. |
+| **Reminders** | Bills to pay and to receive (once, monthly or in installments, including informal ones and ones without a date), with remaining installments, partial payment and a "Pay" button that creates the transaction. |
+| **Investments** | 16 types (CDB, LCI/LCA, Tesouro Direto, stocks, REITs, ETFs, BDRs, funds, pension plans, crypto…), portfolio at average cost, earnings, gains on sales and the income tax code of each asset. |
+| **Banks and categories** | 18 banks, the Wallet and 24 categories ready to use, balance per bank, merging banks and moving categories without losing transactions. |
+| **Wallet and transfers** | Withdrawals, deposits and transfers between accounts (not counted as expense or income), paying in cash from the Wallet and checking the cash you counted. |
+| **Reports** | Overview, by category, 12-month trend, investments for income tax and a custom report with saved filters. All of them print or turn into PDF. |
+| **Export** | Package for your accountant (.xlsx), CSVs, annual report and a backup (.json) of everything, with optional sending from your own e-mail account. |
+| **Vaults** | Several independent vaults (you, the household, the business), each with its owner, e-mail, password and recovery code. |
+| **Settings** | Portuguese, English and Spanish; real, dollar and euro; dark, light or system theme; "Hide amounts" (key **H**). |
 
-Atalhos: **N** novo lançamento · **/** buscar · **H** ocultar valores · **Ctrl/⌘ + Enter** salvar · **Alt/⌥ + ↓** calendário (num campo de data).
+Shortcuts: **N** new transaction · **/** search · **H** hide amounts · **Ctrl/⌘ + Enter** save · **Alt/⌥ + ↓** calendar (in a date field).
 
-A especificação completa, tela por tela, está em [docs/funcionalidades.md](docs/funcionalidades.md).
+The full specification, screen by screen, is in [docs/funcionalidades.md](docs/funcionalidades.md) (in Portuguese).
 
-## Telas
+## Screenshots
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/img/lancamentos.png" alt="Lançamentos agrupados por dia, com filtros e busca"></td>
-    <td width="50%"><img src="docs/img/lembretes.png" alt="Lembretes de contas a pagar e a receber, com atrasados, parcelas que faltam e o botão Pagar"></td>
+    <td width="50%"><img src="docs/img/lancamentos.png" alt="Transactions grouped by day, with filters and search"></td>
+    <td width="50%"><img src="docs/img/lembretes.png" alt="Reminders of bills to pay and to receive, with overdue items, remaining installments and the Pay button"></td>
   </tr>
   <tr>
-    <td><img src="docs/img/investimentos.png" alt="Carteira de investimentos por tipo, com o código do IR"></td>
-    <td><img src="docs/img/relatorios.png" alt="Relatório com receitas e despesas do período"></td>
+    <td><img src="docs/img/investimentos.png" alt="Investment portfolio by type, with the income tax code"></td>
+    <td><img src="docs/img/relatorios.png" alt="Report with income and expenses for the period"></td>
   </tr>
   <tr>
-    <td><img src="docs/img/tema-claro.png" alt="Tela inicial no tema claro"></td>
-    <td><img src="docs/img/valores-ocultos.png" alt="Tela inicial com os valores ocultos"></td>
+    <td><img src="docs/img/tema-claro.png" alt="Home screen in the light theme"></td>
+    <td><img src="docs/img/valores-ocultos.png" alt="Home screen with amounts hidden"></td>
   </tr>
   <tr>
-    <td><img src="docs/img/cartoes.png" alt="Cartão de crédito com a fatura a pagar, o limite disponível e as parcelas de cada fatura"></td>
-    <td><img src="docs/img/entrada.png" alt="Entrada no cofre com e-mail e senha"></td>
+    <td><img src="docs/img/cartoes.png" alt="Credit card with the statement to pay, the available limit and the installments of each statement"></td>
+    <td><img src="docs/img/entrada.png" alt="Signing in to a vault with e-mail and password"></td>
   </tr>
 </table>
 
-## Instalação
+## Installation
 
-**Requisitos:** Windows 10/11, macOS 12 (Monterey) ou mais novo, ou Linux de 64 bits; internet
-na primeira vez e cerca de 2 GB livres. O script de configuração instala o que faltar: Git,
-[uv](https://docs.astral.sh/uv/), Python 3.13 e Node.js LTS. A lista completa está em
-[Requisitos](docs/requisitos.md).
+**Requirements:** Windows 10/11, macOS 12 (Monterey) or newer, or 64-bit Linux; an internet
+connection the first time and about 2 GB of free space. The setup script installs whatever is
+missing: Git, [uv](https://docs.astral.sh/uv/), Python 3.13 and Node.js LTS. The full list is in
+[Requisitos](docs/requisitos.md) (in Portuguese).
 
-1. Baixe o ZIP da [versão mais recente](https://github.com/guilhermehenn/lume/releases/latest)
-   ou clone o repositório:
+1. Download the ZIP of the [latest release](https://github.com/guilhermehenn/lume/releases/latest)
+   or clone the repository:
 
    ```bash
    git clone https://github.com/guilhermehenn/lume.git
    ```
 
-   Use o arquivo `lume-vX.Y.Z.zip` da página da versão: ele já traz a interface pronta. O botão
-   verde **Code → Download ZIP** baixa o código-fonte, que precisa do Node.js para montar a interface.
+   Use the `lume-vX.Y.Z.zip` file from the release page: it already includes the built interface.
+   The green **Code → Download ZIP** button downloads the source code, which needs Node.js to build
+   the interface.
 
-   Para conferir o download, compare o resultado com o arquivo `.sha256` da versão. No Windows:
-   `Get-FileHash .\lume-vX.Y.Z.zip -Algorithm SHA256`. No macOS: `shasum -a 256 lume-vX.Y.Z.zip`.
-   No Linux: `sha256sum lume-vX.Y.Z.zip`. Com o [GitHub CLI](https://cli.github.com/), dá para
-   conferir também que o arquivo é o da versão publicada e que foi montado pelo GitHub Actions a
-   partir deste repositório:
+   To check the download, compare the result with the release's `.sha256` file. On Windows:
+   `Get-FileHash .\lume-vX.Y.Z.zip -Algorithm SHA256`. On macOS: `shasum -a 256 lume-vX.Y.Z.zip`.
+   On Linux: `sha256sum lume-vX.Y.Z.zip`. With the [GitHub CLI](https://cli.github.com/), you can
+   also check that the file is the one from the published release and that it was built by GitHub
+   Actions from this repository:
 
    ```bash
    gh release verify-asset vX.Y.Z lume-vX.Y.Z.zip --repo guilhermehenn/lume
    gh attestation verify lume-vX.Y.Z.zip --repo guilhermehenn/lume
    ```
 
-2. Rode a configuração **uma vez**:
+2. Run the setup **once**:
 
-   | Sistema | Como fazer |
+   | System | How to do it |
    |---|---|
-   | **Windows** | Antes de extrair o ZIP, abra Propriedades e marque **Desbloquear**. Extraia para uma pasta fora do OneDrive (ex.: `C:\Projetos\lume`) e dê dois cliques em **`configurar-windows.bat`**. |
-   | **macOS** | Extraia fora do iCloud Drive (ex.: `~/Projetos/lume`). Na primeira vez, rode pelo Terminal: `bash configurar-macos.command`. Depois disso, o clique duplo funciona. |
-   | **Linux** | Extraia numa pasta sua (ex.: `~/Projetos/lume`) e, no terminal, na pasta do projeto: `bash configurar-linux.sh`. |
+   | **Windows** | Before extracting the ZIP, open Properties and check **Unblock**. Extract it to a folder outside OneDrive (e.g. `C:\Projetos\lume`) and double-click **`configurar-windows.bat`**. |
+   | **macOS** | Extract it outside iCloud Drive (e.g. `~/Projetos/lume`). The first time, run it from Terminal: `bash configurar-macos.command`. After that, double-clicking works. |
+   | **Linux** | Extract it to a folder of yours (e.g. `~/Projetos/lume`) and, in the terminal, in the project folder: `bash configurar-linux.sh`. |
 
-   O script mostra o que vai fazer antes de começar e oferece quatro modos: completo, rápido
-   (sem os testes), só o projeto e diagnóstico (só confere, sem mudar nada).
+   The script shows what it will do before it starts and offers four modes: full, quick (without
+   the tests), project only and diagnostics (only checks, changes nothing).
 
-3. Abra o app com **`iniciar-windows.bat`**, **`iniciar-macos.command`** ou **`./iniciar-linux.sh`**
-   (ou pelo atalho que a configuração oferece criar). O navegador abre em **http://lume.localhost:8765**
-   (no macOS com o Safari, em http://localhost:8765: o Safari não abre endereços `.localhost`).
+3. Open the app with **`iniciar-windows.bat`**, **`iniciar-macos.command`** or **`./iniciar-linux.sh`**
+   (or with the shortcut the setup offers to create). The browser opens at **http://lume.localhost:8765**
+   (on macOS with Safari, at http://localhost:8765: Safari does not open `.localhost` addresses).
 
-O passo a passo completo, as opções dos scripts, as atualizações e a solução de problemas estão
-em [docs/operacao.md](docs/operacao.md).
+The full step-by-step guide, the script options, updates and troubleshooting are in
+[docs/operacao.md](docs/operacao.md) (in Portuguese).
 
-## Primeiro uso
+## First use
 
-1. Crie o primeiro **cofre**: o nome dele, seu nome, seu e-mail e uma senha.
-2. Escolha como começar: do zero (só bancos e categorias), com **dados de exemplo** ou trazendo
-   os dados da versão antiga deste navegador.
-3. Guarde o **código de recuperação** fora do computador. Ele aparece uma vez só e é o que permite
-   criar uma senha nova se você esquecer a sua.
+1. Create the first **vault**: its name, your name, your e-mail and a password.
+2. Choose how to start: from scratch (only banks and categories), with **sample data** or bringing
+   in the data from the old version in this browser.
+3. Keep the **recovery code** somewhere off the computer. It is shown only once, and it is what
+   lets you create a new password if you forget yours.
 
-## Seus dados e backups
+## Your data and backups
 
-| Sistema | Pasta de dados |
+| System | Data folder |
 |---|---|
 | Windows | `%LOCALAPPDATA%\Lume\` |
 | macOS | `~/Library/Application Support/Lume/` |
 | Linux | `~/.local/share/Lume/` |
 
-- Cada cofre é um arquivo em `cofres/<id>.db`. Os cofres excluídos vão para `cofres/lixeira/`.
-- O Lume faz um **backup automático** por dia e outro antes de restaurar, apagar tudo, carregar o
-  exemplo, atualizar o formato, trocar a senha pelo terminal ou excluir um cofre. Cada backup é
-  verificado e guardado em `backups/cofres/<id>/`.
-- Para ter uma cópia fora do computador, defina `LUME_BACKUP_EXTRA_DIR` no `.env` com uma pasta do
-  OneDrive, do iCloud ou de um pendrive.
-- **Configurações → Fazer backup** gera um `.json` que restaura tudo em qualquer cofre.
-- O script de backup (`backup-windows.bat`, `backup-macos.command` ou `bash backup-linux.sh`) faz
-  uma cópia verificada de cada cofre na hora e, se você quiser, um **pacote `.zip`** conferido para
-  um pendrive, um HD externo ou uma pasta da nuvem, com um `LEIA-ME.txt` de como restaurar.
+- Each vault is a file in `cofres/<id>.db`. Deleted vaults go to `cofres/lixeira/`.
+- Lume makes an **automatic backup** every day and another before restoring, erasing everything,
+  loading the sample data, upgrading the format, changing the password from the terminal or
+  deleting a vault. Each backup is verified and stored in `backups/cofres/<id>/`.
+- To keep a copy off the computer, set `LUME_BACKUP_EXTRA_DIR` in the `.env` file to a OneDrive,
+  iCloud or USB drive folder.
+- **Settings → Back up** creates a `.json` file that restores everything into any vault.
+- The backup script (`backup-windows.bat`, `backup-macos.command` or `bash backup-linux.sh`) makes
+  a verified copy of each vault right away and, if you want, a checked **`.zip` package** for a USB
+  drive, an external disk or a cloud folder, with a `LEIA-ME.txt` explaining how to restore it.
 
-Veja [docs/operacao.md](docs/operacao.md#backups-e-restauração) para restaurar pelo terminal.
+See [docs/operacao.md](docs/operacao.md#backups-e-restauração) (in Portuguese) to restore from the terminal.
 
-## Privacidade e segurança
+## Privacy and security
 
-- O servidor escuta **só no próprio computador** (127.0.0.1 e ::1) e não aparece para outros
-  aparelhos da rede.
-- Endereço próprio, **lume.localhost**: o ícone da aba, os dados do navegador, o cookie da sessão e
-  as senhas salvas não se misturam com os de outro app local que você use no mesmo navegador.
-- Outros sites abertos no navegador não conseguem usar o Lume. O servidor confere host, origem
-  e um cabeçalho próprio, e a política de conteúdo (CSP) é rígida.
-- As senhas são guardadas só como hash **scrypt**. A senha de app do e-mail é criptografada
-  (AES-GCM) com uma chave que só existe enquanto você está no cofre.
-- **O arquivo do cofre não é criptografado.** Quem tem acesso à sua conta no computador consegue
-  abri-lo com outro programa. Proteja o computador com senha e guarde os backups em local seguro.
-- Só sai do computador o que você mandar por e-mail, pela sua própria conta. As cotações e as
-  notícias são buscadas pelo próprio Lume, só em endereços fixos.
+- The server listens **only on your own computer** (127.0.0.1 and ::1) and is not visible to other
+  devices on the network.
+- Its own address, **lume.localhost**: the tab icon, the browser data, the session cookie and the
+  saved passwords do not mix with those of another local app you use in the same browser.
+- Other sites open in the browser cannot use Lume. The server checks the host, the origin and a
+  custom header, and the content security policy (CSP) is strict.
+- Passwords are stored only as **scrypt** hashes. The e-mail app password is encrypted (AES-GCM)
+  with a key that exists only while you are signed in to the vault.
+- **The vault file is not encrypted.** Anyone with access to your account on the computer can open
+  it with another program. Protect the computer with a password and keep the backups in a safe place.
+- Only what you send by e-mail, from your own account, leaves the computer. Exchange rates and news
+  are fetched by Lume itself, only from fixed addresses.
 
-O modelo de ameaças está em [docs/seguranca.md](docs/seguranca.md). Para relatar uma
-vulnerabilidade, siga o [SECURITY.md](SECURITY.md); não abra uma issue pública.
+The threat model is in [docs/seguranca.md](docs/seguranca.md) (in Portuguese). To report a
+vulnerability, follow [SECURITY.md](SECURITY.md); do not open a public issue.
 
-## Desenvolvimento
+## Development
 
-O back-end usa **Python 3.13**, FastAPI e SQLite, com o uv. O front-end usa **React 19**,
-TypeScript, Vite e Tailwind CSS, com Node 22 ou mais novo.
+The back end uses **Python 3.13**, FastAPI and SQLite, with uv. The front end uses **React 19**,
+TypeScript, Vite and Tailwind CSS, with Node 22 or newer.
 
 ```bash
-# Back-end (pasta backend/)
+# Back end (backend/ folder)
 uv sync
-uv run python -m app            # sobe a API e serve o front-end montado
-uv run pytest                   # testes de banco, API e regras
+uv run python -m app            # starts the API and serves the built front end
+uv run pytest                   # database, API and business rule tests
 uv run ruff check . && uv run ruff format --check .
 
-# Front-end (pasta frontend/)
-npm ci                          # instala as versões travadas no package-lock.json
-npm run dev                     # http://localhost:5173, usando a API do back-end
+# Front end (frontend/ folder)
+npm ci                          # installs the versions locked in package-lock.json
+npm run dev                     # http://localhost:5173, using the back-end API
 npm run typecheck
-npm run test:unit               # regras, cálculos, exportação e traduções
-npm run build                   # gera frontend/dist, servido pelo back-end
-npm run test:e2e                # testes no navegador, com o back-end de verdade
+npm run test:unit               # rules, calculations, export and translations
+npm run build                   # builds frontend/dist, served by the back end
+npm run test:e2e                # browser tests, with the real back end
 ```
 
-Arquitetura, convenções, testes e o processo de versão estão em
-[docs/desenvolvimento.md](docs/desenvolvimento.md), [docs/arquitetura.md](docs/arquitetura.md) e
-[docs/testes.md](docs/testes.md).
+Architecture, conventions, tests and the release process are in
+[docs/desenvolvimento.md](docs/desenvolvimento.md), [docs/arquitetura.md](docs/arquitetura.md) and
+[docs/testes.md](docs/testes.md) (in Portuguese).
 
 ```text
 lume/
-├── backend/     API local (Python, FastAPI, SQLite)
+├── backend/     local API (Python, FastAPI, SQLite)
 ├── frontend/    interface (React, TypeScript, Vite, Tailwind CSS)
-├── docs/        documentação técnica e imagens
-├── scripts/     configuração e inicialização (Windows, macOS e Linux), chamados pelos atalhos da raiz
-├── icones/      ícone do app para cada sistema (.icns, .ico e tema hicolor do Linux)
-└── .github/     integração contínua e modelos de issue e PR
+├── docs/        technical documentation and images
+├── scripts/     setup and startup (Windows, macOS and Linux), called by the shortcuts in the root
+├── icones/      app icon for each system (.icns, .ico and the Linux hicolor theme)
+└── .github/     continuous integration and issue and PR templates
 ```
 
-## Documentação
+## Documentation
 
-| Documento | Para quem |
+All documents are in Portuguese.
+
+| Document | For whom |
 |---|---|
-| [Funcionalidades](docs/funcionalidades.md) | O que cada tela faz, com regras, limites e glossário |
-| [Operação](docs/operacao.md) | Instalar, atualizar, configurar, fazer backup, restaurar e resolver problemas |
-| [Requisitos](docs/requisitos.md) | O que o Lume precisa em cada sistema e o que a configuração instala e muda |
-| [Scripts de terminal](docs/scripts.md) | O padrão visual e de interação dos scripts (para quem cria ou muda um) |
-| [Arquitetura](docs/arquitetura.md) | Camadas, fluxo de dados, gravação e decisões técnicas |
-| [Modelo de dados](docs/dados.md) | Esquema do cofre, formatos, limites e formato do backup |
-| [API local](docs/api.md) | Rotas, autenticação, erros e o lote de mudanças |
-| [Segurança](docs/seguranca.md) | Modelo de ameaças, proteções e limites conhecidos |
-| [Desenvolvimento](docs/desenvolvimento.md) | Ambiente, convenções, traduções e lançamento de versões |
-| [Testes](docs/testes.md) | Como rodar e escrever testes, ajudantes, armadilhas e a bateria antes de cada versão |
-| [Licenças de terceiros](docs/licencas-de-terceiros.md) | Bibliotecas, fontes e fontes de dados usadas |
-| [Histórico](CHANGELOG.md) | O que mudou em cada versão |
+| [Funcionalidades](docs/funcionalidades.md) | What each screen does, with rules, limits and a glossary |
+| [Operação](docs/operacao.md) | Installing, updating, configuring, backing up, restoring and troubleshooting |
+| [Requisitos](docs/requisitos.md) | What Lume needs on each system and what the setup installs and changes |
+| [Scripts de terminal](docs/scripts.md) | The visual and interaction standard of the scripts (for whoever creates or changes one) |
+| [Arquitetura](docs/arquitetura.md) | Layers, data flow, writes and technical decisions |
+| [Modelo de dados](docs/dados.md) | Vault schema, formats, limits and backup format |
+| [API local](docs/api.md) | Routes, authentication, errors and the batch of changes |
+| [Segurança](docs/seguranca.md) | Threat model, protections and known limits |
+| [Desenvolvimento](docs/desenvolvimento.md) | Environment, conventions, translations and releases |
+| [Testes](docs/testes.md) | How to run and write tests, helpers, pitfalls and the test run before each release |
+| [Licenças de terceiros](docs/licencas-de-terceiros.md) | Libraries, fonts and data sources used |
+| [Histórico](CHANGELOG.md) | What changed in each version |
 
-## Roteiro
+## Roadmap
 
-Ideias para as próximas versões (nada prometido; discuta nas
-[Discussions](https://github.com/guilhermehenn/lume/discussions) ou nas issues):
+Ideas for the next versions (nothing promised; discuss them in
+[Discussions](https://github.com/guilhermehenn/lume/discussions) or in the issues):
 
-- Orçamento por categoria e metas
-- Lembretes semanais ou anuais
-- Importar extratos (OFX e CSV dos bancos)
-- Restaurar uma cópia automática pela própria tela
-- Instalador assinado para Windows, macOS e Linux
-- Comparar períodos nos relatórios
+- Budget per category and goals
+- Weekly or yearly reminders
+- Import bank statements (OFX and CSV)
+- Restore an automatic copy from the app itself
+- Signed installer for Windows, macOS and Linux
+- Compare periods in the reports
 
-## Como contribuir
+## Contributing
 
-Contribuições são bem-vindas: relatos de erro, sugestões, traduções, documentação e código.
+Contributions are welcome: bug reports, suggestions, translations, documentation and code.
 
-1. Leia o [guia de contribuição](CONTRIBUTING.md) e o [código de conduta](CODE_OF_CONDUCT.md).
-2. Para mudanças grandes, abra antes uma issue para conversar sobre a ideia.
-3. Faça um fork, crie um branch, inclua testes e abra um pull request.
+1. Read the [contributing guide](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+2. For big changes, open an issue first to talk about the idea.
+3. Fork the repository, create a branch, include tests and open a pull request.
 
-## Licença
+## License
 
-O Lume é software livre, distribuído sob a **GNU Affero General Public License v3.0**
-([AGPL-3.0](LICENSE)). Você pode usar, estudar, modificar e redistribuir o Lume. Se distribuir uma
-versão modificada, ou oferecê-la para outras pessoas usarem pela rede, precisa disponibilizar o
-código-fonte dela sob a mesma licença.
+Lume is free software, distributed under the **GNU Affero General Public License v3.0**
+([AGPL-3.0](LICENSE)). You can use, study, modify and redistribute Lume. If you distribute a
+modified version, or offer it for other people to use over a network, you must make its source
+code available under the same license.
 
-**Nome e logotipo.** O nome Lume e o logotipo identificam o projeto. Use-os para falar do Lume,
-sem alterar o desenho e sem sugerir parceria ou apoio oficial. Quem distribuir uma versão
-modificada deve usar outro nome e outro logotipo.
+**Name and logo.** The Lume name and logo identify the project. Use them to talk about Lume,
+without changing the design and without suggesting a partnership or official endorsement. Anyone
+who distributes a modified version must use a different name and logo.
 
-© 2026 Guilherme Henn e colaboradores.
+© 2026 Guilherme Henn and contributors.
 
-## Agradecimentos
+## Acknowledgements
 
-- Cotações: [AwesomeAPI](https://docs.awesomeapi.com.br/). Indicadores:
-  [Banco Central do Brasil (SGS)](https://dadosabertos.bcb.gov.br/). Notícias: feeds RSS do
-  [InfoMoney](https://www.infomoney.com.br/) e do [Money Times](https://www.moneytimes.com.br/).
-- Fonte [Inter](https://rsms.me/inter/), de Rasmus Andersson (SIL Open Font License).
-- Ícones [Lucide](https://lucide.dev/), via react-icons.
-- As bibliotecas e as licenças de cada uma estão em [docs/licencas-de-terceiros.md](docs/licencas-de-terceiros.md).
+- Exchange rates: [AwesomeAPI](https://docs.awesomeapi.com.br/). Indicators:
+  [Central Bank of Brazil (SGS)](https://dadosabertos.bcb.gov.br/). News: RSS feeds from
+  [InfoMoney](https://www.infomoney.com.br/) and [Money Times](https://www.moneytimes.com.br/).
+- [Inter](https://rsms.me/inter/) font, by Rasmus Andersson (SIL Open Font License).
+- [Lucide](https://lucide.dev/) icons, via react-icons.
+- The libraries and the license of each one are in [docs/licencas-de-terceiros.md](docs/licencas-de-terceiros.md).
